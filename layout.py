@@ -1,0 +1,329 @@
+from PIL import Image
+import numpy as np
+
+W,H=1009,1536
+BOARD=(235,142,774,752)
+POINTS=[(374,1145),(504,1145),(635,1145)]+[(x,1038) for x in (234,342,450,558,667)]
+def phone(w,h):
+    return w>=300 and h>0 and abs(w/h-9/16)<.016
+
+def project(w,h,a,b):
+    if not phone(w,h):return a*w/W,b*h/H
+    return (323+(a-504.5)*.777)*w/647, (.775*min(b,1145)-8+.81*max(0,min(b,1260)-1145)+.63*max(0,b-1260))*h/1150
+
+def screen(frame,a,b):
+    x,y,r,d=frame
+    u,v=project(r-x,d-y,a,b)
+    return x+round(u),y+round(v)
+
+def normalize(im):
+    if phone(*im.size):
+        mesh=[]
+        for t,b in [(0,1145),(1145,1260),(1260,H)]:
+            l,u=project(*im.size,0,t)
+            r,v=project(*im.size,W,b)
+            mesh.append(((0,t,W,b),(l,u,l,v,r,v,r,u)))
+        return im.convert('RGB').transform((W,H),Image.Transform.MESH,mesh,Image.Resampling.BILINEAR)
+    if abs(im.width/im.height-W/H)>.023 or im.width<300:
+        raise ValueError('画像と同じ縦横比でゲーム部分を指定してください')
+    return im.resize((W,H),Image.Resampling.BILINEAR).convert('RGB')
+def bright(im,box):
+    return (np.asarray(im.crop(box)).min(axis=2)>185).mean()
+def validate(im):
+    if bright(im,(708,1385,755,1436))<.19 or bright(im,(743,1006,811,1057))<.055:
+        raise ValueError('歯車・追加枠が見つかりません。配置を確認')
+    if np.asarray(im.crop((270,31,720,42)))[:,:,0].mean()<185:raise ValueError('上レールが見つかりません')
+def slots13(im):
+    from loop import patch,mask,hsv
+    return [('new' if i<3 else 'rack',patch(im,p,31)) for i,p in enumerate(POINTS)]
+def links(im):
+    a=np.asarray(im,dtype=np.int16)
+    return [bool((abs(a[1162:1174,x-13:x+13]-[67,59,64]).max(2)>25).mean()>.36) for x in (439,569)]
+
+def groups(im):
+    a=np.asarray(im,dtype=np.int16)
+    rods=links(im)
+    back=[False]*3
+    for j,x in enumerate((439,569)):
+        for k in (-32,0,32):
+            b=a[1231:1246,x+k-7:x+k+7]
+            if (abs(b-[67,59,64]).max(2)>26).mean()>.4:
+                if k:
+                    back[j+int(k>0)]=True
+                else:
+                    def rod(cx):
+                        return (abs(a[1212:1224,cx-5:cx+5]-[67,59,64]).max(2)>26).mean()>.40
+                    left,right=rod(x-15),rod(x+15)
+                    if left or not right:back[j]=True
+                    if right or not left:back[j+1]=True
+    out=[]
+    for j in range(3):
+        l=r=j
+        while l and rods[l-1]:l-=1
+        while r<2 and rods[r]:r+=1
+        out.append((l,r,any(back[l:r+1])))
+    return out
+
+def meter(im,dx=0,dy=0):
+    a=np.asarray(im.crop((143+dx,817+dy,211+dx,857+dy))).min(2)
+    return (a>170).reshape(10,4,17,4).mean((1,3))
+REF=np.array([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0625, 0.5, 0.5, 0.5, 0.3125, 0.0, 0.0, 0.0, 0.0625, 0.9375, 0.3125, 0.1875, 0.5, 0.5, 0.5, 0.3125], [0.0, 0.5, 1.0, 1.0, 1.0, 0.6875, 0.0, 0.0, 0.0, 0.5, 0.875, 0.0, 0.5, 1.0, 1.0, 1.0, 0.5625], [0.0, 0.5, 1.0, 0.0625, 0.0, 0.0, 0.0, 0.0, 0.0625, 0.9375, 0.4375, 0.0, 0.625, 1.0, 0.0, 0.0, 0.0], [0.0, 0.5, 1.0, 1.0, 0.9375, 0.375, 0.0, 0.0, 0.5, 0.9375, 0.0625, 0.0, 0.75, 1.0, 1.0, 0.875, 0.1875], [0.0, 0.125, 0.25, 0.4375, 1.0, 0.9375, 0.0, 0.0, 0.875, 0.5, 0.0, 0.0, 0.1875, 0.25, 0.5625, 1.0, 0.75], [0.0, 0.125, 0.0, 0.0625, 1.0, 1.0, 0.0, 0.375, 0.9375, 0.0625, 0.0, 0.0, 0.125, 0.0, 0.25, 1.0, 0.75], [0.0, 0.75, 1.0, 1.0, 1.0, 0.5625, 0.0, 0.875, 0.625, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.3125], [0.0, 0.1875, 0.375, 0.4375, 0.1875, 0.0, 0.125, 0.9375, 0.125, 0.0, 0.0, 0.0, 0.25, 0.4375, 0.4375, 0.1875, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]])
+def idle_hint(im):
+    # Only accept a close match to the submitted idle display, never infer spare shelf capacity from it.
+    d=abs(meter(im)-REF)
+    return d[:,:8].mean()<.10 and d[:,8:].mean()<.11
+
+def empty(img):
+    a=np.asarray(img.convert('L'))
+    return 51<a.mean()<82 and a.std()<10 and np.percentile(a,98)<94
+
+def safe(free,group,from_rack=False,inflight=0):
+    # Reserve every possible return. A relaunched rack bobbin vacates its own slot.
+    return 0<=inflight<5 and 0<group and inflight+group<min(5,free+(group if from_rack else 0))
+
+BLACK,BEIGE,BROWN=300,350,400
+WHITE=450
+def pigments(rgb):
+    from loop import hsv
+    h,s,v=hsv(rgb).transpose(2,0,1)
+    z=np.where((s>85)&(v>72),h,-1)
+    z[(v<46)&(s<100)]=BLACK
+    z[(v>=95)&(s<=112)&(h<38)]=BEIGE
+    z[(v>=49)&(v<182)&(s>112)&(h<=26)]=BROWN
+    z[(v>=166)&(s<31)]=WHITE
+    return z
+
+def outer(board):
+    # Ignore thin outlines, sample just inside each visible stitch.
+    z=pigments(board.resize((268,305),Image.Resampling.BILINEAR))
+    marks=np.zeros(z.shape,bool)
+    for i in range(4):
+        m=np.rot90(z,i)>=0
+        ok=m[:-3]&m[1:-2]&m[2:-1]&m[3:]
+        x=np.flatnonzero(ok.any(0))
+        y=ok.argmax(0)[x]+3
+        view=np.rot90(marks,i)
+        view[y,x]=True
+    return z[marks]
+
+def color(im,i):
+    from loop import patch,shade
+    x,y=POINTS[i]
+    img=patch(im,(x,y+65 if i<3 else y+2),17)
+    a=np.asarray(img)
+    if np.median(a.max(2))<39:return BLACK
+    red,green,blue=np.median(a,axis=(0,1))
+    if min(red,green,blue)>155 and max(red,green,blue)-min(red,green,blue)<30:return WHITE
+    if red>94 and green>69 and blue>=55 and red>blue+12 and red-blue<94 and green>red*.64:return BEIGE
+    if 49<red<165 and red>green*1.65 and green>blue+10:return BROWN
+    return shade(img)
+
+def report(im):
+    hues=outer(im.crop(BOARD))
+    if len(hues)<6:raise ValueError('外周を確認できません')
+    ans=[]
+    for j in range(8):
+        k=color(im,j)
+        if k is None:ans.append(None);continue
+        d=np.abs(hues-k)
+        match=hues==k if k>255 else (hues<256)&((d<=11)|(d>=245))
+        ans.append(int(round(100*match.mean())))
+    return ans
+
+def rank(rates,skip,free):
+    pool=[j for j,v in enumerate(rates) if v and j not in skip]
+    if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
+    return max(pool,key=lambda j:(free<=1 and j>=3,rates[j],j>=3,-j))
+
+def plan(im):
+    from loop import shade
+    validate(im)
+    live=active(im)
+    slots=slots13(im)
+    vacancies=tuple(empty(img) for t,img in slots[3:])
+    free=sum(vacancies)
+    if live>=free or live>=4:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
+    chains=groups(im)
+    needs=[6 if back else r-l+1 for l,r,back in chains]
+    skip={i for i,n in enumerate(needs) if not safe(free,n,inflight=live)}
+    for i,v in enumerate(vacancies):
+        if v or not safe(free,1,True,live):skip.add(i+3)
+    rates=report(im)
+    # Score a horizontal chain as one action; a rear tether can mean a blocked group.
+    scores=rates.copy()
+    for i,(l,r,back) in enumerate(chains):
+        if r>l and rates[i]:
+            scores[i]=sum(rates[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
+    if free-live<=2 and any(rates[i] for i in range(3,8) if i not in skip):
+        skip.update(range(3))
+    try:j=rank(scores,skip,free-live)
+    except ValueError:
+        if live:raise Wait("候補・空き枠の変化待ち")
+        raise
+    if j<3:
+        l,r,_=chains[j]
+        j=max(range(l,r+1),key=lambda i:rates[i] or 0)
+    pick=(rates[j],j,color(im,j),rates[j])
+    return pick,vacancies,tuple(needs)
+
+def choose(im):return plan(im)[0]
+
+def rail_clear(im):
+    a=np.asarray(im)
+    strips=[a[55:77,310:790],a[816:848,322:777],a[146:689,170:197],a[129:755,813:842]]
+    for s in strips:
+        if ((s.max(2)>116).mean()>.022):return False
+    return True
+
+def settled(a,b):
+    # Include landing animation, rack reflow and the front row.
+    for box in [(182,955,711,1092),(301,1100,695,1246)]:
+        d=abs(np.asarray(a.crop(box),dtype=np.int16)-np.asarray(b.crop(box),dtype=np.int16))
+        if (d.max(2)>32).mean()>(.06 if box[0]==301 else .009):return False
+    return True
+
+def changed(a,b):
+    d=np.abs(np.asarray(a,dtype=np.int16)-np.asarray(b,dtype=np.int16))
+    return (d.max(2)>24).sum()>=4
+
+from pathlib import Path
+DIGITS=np.load(Path(__file__).with_name('digits.npy'),allow_pickle=False)
+class Wait(ValueError):pass
+
+def active(im):
+    # Frame registration can be off by more than a few pixels on the live
+    # screen (window nudged, fallback detection), so align the meter
+    # template over a wide offset range. Precompute the bright mask once
+    # and slice it, instead of re-cropping for every offset.
+    R=26
+    region=np.asarray(im.crop((143-R,817-R,211+R,857+R))).min(2)>170
+    best=None;best_xy=(0,0)
+    def scan(offsets):
+        nonlocal best,best_xy
+        for dx,dy in offsets:
+            cell=region[R+dy:R+dy+40,R+dx:R+dx+68]
+            if cell.shape!=(40,68):continue
+            m=cell.reshape(10,4,17,4).mean((1,3))
+            d=np.abs(m-DIGITS)
+            scores=d[:,:,:8].mean((1,2))
+            j=int(scores.argmin())
+            cand=(float(scores[j]),j,float(np.sort(scores)[1]-scores[j]),float(d[j,:,8:].mean()))
+            if best is None or cand[0]<best[0]:best,best_xy=cand,(dx,dy)
+    scan([(dx,dy) for dx in range(-24,25,3) for dy in range(-24,25,3)])
+    bx,by=best_xy
+    scan([(bx+dx,by+dy) for dx in range(-2,3) for dy in range(-2,3)])
+    score,j,margin,right=best
+    if score>.16 or margin<.02 or right>.20:
+        raise Wait(f'レール表示を確認中 score={score:.2f} margin={margin:.2f}')
+    # rail_clear uses fixed coordinates; when the meter only matched at a
+    # large offset those coordinates are unreliable, so trust the meter.
+    if j==0 and max(abs(best_xy[0]),abs(best_xy[1]))<=8 and not rail_clear(im):
+        raise Wait('レールと表示の不一致')
+    return j
+
+def detect(im,area):
+    # Locate the portrait viewport between the two black side bars.
+    x,y,r,d=area
+    x,y,r,d=max(x,0),max(y,0),min(r,im.width),min(d,im.height)
+    if r-x<320 or d-y<500:raise ValueError("BlueStacksを最大化してください")
+    a=np.asarray(im.crop((x,y,r,d)).convert('L'))
+    h,w=a.shape
+    dark=(a[h*3//10:h*7//10]<14).mean(0)>.88
+    mid=w//2
+    left=np.flatnonzero(dark[:mid])
+    right=np.flatnonzero(dark[mid:])
+    # Each visible margin independently determines the vertical span.
+    for side,cols in [('right',right),('left',left)]:
+        if not cols.size:continue
+        edge=int(cols[0])+mid if side=='right' else int(cols[-1])+1
+        if edge<12 or edge+12>w:continue
+        strip=a[:,edge+3:edge+12] if side=='right' else a[:,edge-12:edge-3]
+        gaps=np.flatnonzero(strip.mean(1)>=14)
+        u=max([int(i)+1 for i in gaps if i<h//2],default=0)
+        v=min([int(i) for i in gaps if i>=h//2],default=h)
+        if v-u<450:continue
+        for ratio in (9/16,W/H):
+            span=int(np.ceil((v-u)*ratio))
+            l,b=(edge-span,edge) if side=='right' else (edge,edge+span)
+            if l<0 or b>w or span<300:continue
+            try:
+                f=(x+l,y+u,x+b,y+v)
+                first=normalize(im.crop(f))
+                validate(first)
+                if phone(b-l,v-u):
+                    # Calibrate only against an idle meter, never force a moving count.
+                    best=.120
+                    for dx in (0,-1,1,-2,2):
+                        for dy in (0,-1,1,-2,2):
+                            box=(x+l+dx,y+u+dy,x+b+dx,y+v+dy)
+                            if best<.042:break
+                            a0,b0=project(span,v-u,143,817)
+                            a1,b1=project(span,v-u,211,857)
+                            patch=im.transform((68,40),Image.Transform.EXTENT,(box[0]+a0,box[1]+b0,box[0]+a1,box[1]+b1),Image.Resampling.BILINEAR)
+                            data=(np.asarray(patch.convert("RGB")).min(2)>170).reshape(10,4,17,4).mean((1,3))
+                            dist=np.abs(data-DIGITS[0]).mean()
+                            if dist>=best:continue
+                            test=normalize(im.crop(box))
+                            try:
+                                validate(test)
+                                if active(test)==0:best,f=dist,box
+                            except ValueError:pass
+                return f
+            except ValueError:continue
+    found=_fallback(im,(x,y,r,d))
+    if found:return found
+    try:
+        dbg=im.crop((x,y,r,d));dbg.thumbnail((1200,1200));dbg.save(Path(__file__).with_name('debug_detect.png'))
+    except Exception:pass
+    raise ValueError("ゲーム範囲を検出できません。debug_detect.pngを送ってください")
+
+
+def _integral(a):
+    return np.pad(a.astype(np.float64),((1,0),(1,0))).cumsum(0).cumsum(1)
+def _box(ii,x0,y0,x1,y1):
+    h,w=ii.shape[0]-1,ii.shape[1]-1
+    x0=np.clip(x0,0,w);x1=np.clip(x1,0,w);y0=np.clip(y0,0,h);y1=np.clip(y1,0,h)
+    return (ii[y1,x1]-ii[y0,x1]-ii[y1,x0]+ii[y0,x0])/np.maximum(1,(x1-x0)*(y1-y0))
+def _fallback(im,area):
+    # Black bars may be grey, cropped, or absent: search portrait frames by
+    # the gear / extra-slot / top-rail landmarks validate() already trusts.
+    x,y,r,d=area;crop=im.crop(area).convert('RGB');a=np.asarray(crop)
+    h,w=a.shape[:2]
+    if w<320 or h<500:return None
+    bright=_integral(a.min(2)>185);red=_integral(a[:,:,0])
+    boxes=[(708,1385,755,1436),(743,1006,811,1057),(270,31,720,42)]
+    best=[]
+    def scan(heights,xstep,ystep,xrange_=None,yrange_=None):
+        for height in heights:
+            if height<500 or height>h:continue
+            for ratio in (9/16,W/H):
+                span=int(round(height*ratio))
+                if span<300 or span>w:continue
+                xs=np.arange(0,w-span+1,xstep) if xrange_ is None else np.array([v for v in xrange_ if 0<=v<=w-span])
+                ys=np.unique(np.concatenate([np.arange(0,min(97,h-height+1),ystep),[h-height,(h-height)//2]])) if yrange_ is None else np.array([v for v in yrange_ if 0<=v<=h-height])
+                if not len(xs) or not len(ys):continue
+                X,Y=np.meshgrid(xs,ys);vals=[]
+                for bx0,by0,bx1,by1 in boxes:
+                    ox0,oy0=project(span,height,bx0,by0);ox1,oy1=project(span,height,bx1,by1)
+                    ii=red if by0<100 else bright
+                    vals.append(_box(ii,(X+ox0).astype(int),(Y+oy0).astype(int),(X+ox1).astype(int),(Y+oy1).astype(int)))
+                score=.05*height/h+np.minimum(np.minimum(vals[0]/.19,vals[1]/.055),vals[2]/185)+.05*(np.minimum(vals[0]/.19,2)+np.minimum(vals[1]/.055,2)+np.minimum(vals[2]/185,2))
+                idx=np.unravel_index(np.argmax(score),score.shape)
+                best.append((float(score[idx]),int(xs[idx[1]]),int(ys[idx[0]]),span,int(height)))
+    scan(range(500,h+1,16),4,4);scan([h],4,4)
+    if not best:return None
+    best.sort(reverse=True)
+    refined=[]
+    for _,bx,by,span,height in best[:6]:
+        before=len(best)
+        scan(range(height-16,height+17,2),1,1,range(bx-6,bx+7),range(by-6,by+7))
+        refined+=best[before:]
+    for _,bx,by,span,height in sorted(refined+best,reverse=True)[:40]:
+        for dx in (0,-2,2,-4,4):
+            for dy in (0,-2,2,-4,4):
+                f=(x+bx+dx,y+by+dy,x+bx+dx+span,y+by+dy+height)
+                if f[0]<x or f[1]<y or f[2]>r or f[3]>d:continue
+                try:
+                    validate(normalize(im.crop(f)));return f
+                except ValueError:continue
+    return None
