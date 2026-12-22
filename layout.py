@@ -289,7 +289,12 @@ def _box(ii,x0,y0,x1,y1):
 def _fallback(im,area):
     # Black bars may be grey, cropped, or absent: search portrait frames by
     # the gear / extra-slot / top-rail landmarks validate() already trusts.
-    x,y,r,d=area;crop=im.crop(area).convert('RGB');a=np.asarray(crop)
+    x,y,r,d=area;crop=im.crop(area).convert('RGB')
+    scale=1.0
+    if crop.width>1000:
+        scale=1000/crop.width
+        crop=crop.resize((1000,int(crop.height*scale)),Image.Resampling.BILINEAR)
+    a=np.asarray(crop)
     h,w=a.shape[:2]
     if w<320 or h<500:return None
     bright=_integral(a.min(2)>185);red=_integral(a[:,:,0])
@@ -312,7 +317,7 @@ def _fallback(im,area):
                 score=.05*height/h+np.minimum(np.minimum(vals[0]/.19,vals[1]/.055),vals[2]/185)+.05*(np.minimum(vals[0]/.19,2)+np.minimum(vals[1]/.055,2)+np.minimum(vals[2]/185,2))
                 idx=np.unravel_index(np.argmax(score),score.shape)
                 best.append((float(score[idx]),int(xs[idx[1]]),int(ys[idx[0]]),span,int(height)))
-    scan(range(500,h+1,32),8,8);scan([h],8,8)
+    scan(range(500,h+1,64),16,16);scan([h],16,16)
     if not best:return None
     best.sort(reverse=True)
     refined=[]
@@ -323,7 +328,7 @@ def _fallback(im,area):
     for _,bx,by,span,height in sorted(refined+best,reverse=True)[:40]:
         for dx in (0,-2,2,-4,4):
             for dy in (0,-2,2,-4,4):
-                f=(x+bx+dx,y+by+dy,x+bx+dx+span,y+by+dy+height)
+                f=(x+round((bx+dx)/scale),y+round((by+dy)/scale),x+round((bx+dx+span)/scale),y+round((by+dy+height)/scale))
                 if f[0]<x or f[1]<y or f[2]>r or f[3]>d:continue
                 try:
                     validate(normalize(im.crop(f)));return f
