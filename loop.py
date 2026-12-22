@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.28"
+VERSION="0.29"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -277,7 +277,7 @@ def main():
         if min(width,box[3]-box[1])<70:raise ValueError('盤面の角を再登録')
         wait=max(1,min(10,float(delay.get())))
         def valid():
-            return h==u.GetForegroundWindow() and rect(h)==cfg['area'] and all(covers(p,h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
+            return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(p,h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
         if not valid():raise ValueError('画面の位置・前面表示を確認')
         if mode==9 and 'frame' in cfg:
             class Shot:
@@ -422,15 +422,16 @@ def main():
         for i in range(6 if mode==8 else 0):
             time.sleep(.06)
             if any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)) or u.GetForegroundWindow()!=h:raise ValueError('中断')
-        now=ImageGrab.grab()
-        after=L.normalize(now.crop(cfg['frame']))
-        try:
-            if L.active(after)!=live or not L.settled(norm,after):return hold('走行数・棚の再確認中')
-            nxt=L.plan(after)
-        except ValueError as e:return hold(str(e))
-        if nxt[0][1:3]!=pick[1:3] or nxt[1:]!=(vac,needs):return hold('候補の再評価中')
-        if delta(patch(now,p,r),patch(im,p,r))>18 or delta(patch(now,cfg[6],15),cfg['guard'])>14 or not valid() or any(u.GetAsyncKeyState(k)&32768 for k in (27,121)):
-            raise ValueError('画面変化または停止操作')
+        if mode!=8:
+            now=ImageGrab.grab()
+            after=L.normalize(now.crop(cfg['frame']))
+            try:
+                if L.active(after)!=live or not L.settled(norm,after):return hold('走行数・棚の再確認中')
+                nxt=L.plan(after)
+            except ValueError as e:return hold(str(e))
+            if nxt[0][1:3]!=pick[1:3] or nxt[1:]!=(vac,needs):return hold('候補の再評価中')
+            if delta(patch(now,p,r),patch(im,p,r))>18 or delta(patch(now,cfg[6],15),cfg['guard'])>14 or not valid() or any(u.GetAsyncKeyState(k)&32768 for k in (27,121)):
+                raise ValueError('画面変化または停止操作')
         u.SetCursorPos(*p)
         if cursor()!=p or not covers(p,h):raise ValueError('クリック先を確認できません')
         u.mouse_event(2,0,0,0,0)
@@ -519,6 +520,8 @@ def main():
                 elif urgent.get() or time.monotonic()>=due:move(9)
         except Exception as e:
             msg=str(e);log('確認 '+msg)
+            if not isinstance(e,ValueError):
+                import traceback;log(traceback.format_exc())
             stuck=any(k in msg for k in ('候補なし','安全に出せる候補なし','60手','確認中','不一致','変化待ち','帰還待ち','再確認','再評価','発射反映待ち','棚が変化'))
             if run and stuck and restart_level(msg):
                 run=True
