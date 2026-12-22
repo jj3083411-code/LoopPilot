@@ -202,3 +202,13 @@ _dr.rectangle((180,800,830,980),fill=(40,200,60))
 _dr.ellipse((860,210,960,310),fill=(230,30,30))
 assert _detect(_rt)=='retry', _detect(_rt)
 print('retry blue variant OK')
+
+# --- No-lives dialog (0.95): never tap refill 900 ---
+_nl=Image.new('RGB',(1009,1536),(20,20,30));_dr=_Draw.Draw(_nl)
+_dr.rectangle((80,200,930,380),fill=(0,80,255))
+_dr.rectangle((80,400,930,780),fill=(255,250,240))
+_dr.ellipse((380,460,630,700),fill=(230,30,30))
+_dr.rectangle((180,800,830,950),fill=(40,200,60))    # refill 900
+_dr.rectangle((180,980,830,1130),fill=(0,140,255))   # free life +1
+assert _detect(_nl)=='nolife', _detect(_nl)
+print('nolife dialog OK')

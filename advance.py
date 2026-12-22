@@ -14,6 +14,16 @@ def detect(im):
     gold=(r>165)&(g>75)&(g<225)&(b<86)
     red=(r>92)&(r>g+54)&(r>b+22)
     dark=a.max(2)<90
+    # No lives (ライフ切れ, level34 2026-12-23 03:17): blue dialog,
+    # red heart 0, green 補充900 (NEVER tap), blue 無料ライフ+1 button
+    # below it. Misread as gameover/retry before; the blue free-life
+    # button under the green one distinguishes it.
+    if (green[420:500,100:410].mean()>.35
+        and blue[500:600,100:410].mean()>.35
+        and red[200:340,180:340].mean()>.22
+        and white[210:390,60:450].mean()>.60
+        and blue[110:190,60:450].mean()>.35):
+        return 'nolife'
     # Retry (クリア失敗): same dialog/button, but a big red broken heart
     # in the centre. Tapping the green button here restarts for free.
     # Blue-dialog retry variant (level34, 2026-12-23 03:15): same

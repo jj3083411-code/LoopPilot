@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.94"
+VERSION="0.95"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -416,7 +416,7 @@ def main():
                     try:
                         fresh=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                         L.validate(fresh)
-                        if detect(fresh) in ('ad','retry','gameover','retire','reward','home'):raise ValueError(detect(fresh))
+                        if detect(fresh) in ('ad','retry','gameover','retire','reward','home','nolife'):raise ValueError(detect(fresh))
                         cfg['guard']=patch(ImageGrab.grab(),cfg[6],15)
                         nav.reset();hold_msg=None;hold_since=None
                         log('hold recovery: guard refreshed, resume play')
@@ -490,6 +490,23 @@ def main():
                     nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
                     monitor=R.Monitor();prev=None;stage=None;count=0;detector.reset();due=time.monotonic()+1
                     state.config(text='リタイア確定 ｜ ホームを確認中')
+                return
+            if run and detect(norm)=='nolife':
+                # Out of lives: tap ONLY the blue 無料ライフ+1 (reward
+                # ad) button, never the green 補充900 coin button.
+                # Long cooldown so the ad can play; ad handlers close it.
+                if time.monotonic()-scene_at<30:
+                    state.config(text='ライフ切れ ｜ 無料ライフ広告待ち');return
+                scene_at=time.monotonic()
+                x,y,r,d=cfg['frame'];point=(x+round(.496*(r-x)),y+round(.73*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='nolife' and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log('nolife: tapped free-life ad button (refill 900 not tapped)')
+                    state.config(text='ライフ切れ ｜ 無料ライフ広告を確認中')
                 return
             if run and detect(norm)=='retry':
                 # Retry tap IS a restart: no reflection token, no tap.
