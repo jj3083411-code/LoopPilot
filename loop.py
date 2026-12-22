@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.75"
+VERSION="0.76"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -360,6 +360,19 @@ def main():
         small=b.resize((80,80))
         if 'frame' in cfg:
             norm=L.normalize(im.crop(cfg['frame']))
+            if run and detect(norm)=='retry':
+                x,y,r,d=cfg['frame'];point=(x+round(.48*(r-x)),y+round(.581*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='retry' and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log('retry tapped (もう一度挑戦)')
+                    nav.phase='loading';nav.since=nav.ref=None;nav.sent=time.monotonic()
+                    monitor=R.Monitor();prev=None;stage=None;count=0;due=time.monotonic()+1
+                    state.config(text='再挑戦 ｜ 次の盤面を確認中')
+                return
             if run and detect(norm)=='gameover':
                 # Game over -> reflection -> improvement -> restart.
                 # NEVER tap the 900-coin continue; only the red X.
@@ -372,7 +385,7 @@ def main():
                            f'直近発射{len(fire_hist[-20:])}手: '+', '.join(f'{x[0]} {x[1]}#{x[2]} 一致{x[3]}% 空き{x[4]} 走行{x[5]}' for x in fire_hist[-20:]),
                            f'発射先の偏り: {dict(picks)}',
                            '反省: 待機が満タン時に帰還してゲームオーバー。消費できない待機/新規を空きが少ない状態で送り続けると満タン帰還になる。',
-                           '改善(0.75): 空き2以下で消費できる待機がない時は帰還待ちにし、追加発射しない。ゲームオーバー時は反省記録後に×だけ押して再挑戦へ。']
+                           '改善(0.75-0.76): 空き2以下で消費できる待機がない時は帰還待ちにし、追加発射しない。ゲームオーバー時は反省記録後に×だけ押して再挑戦へ。']
                     txt='\n'.join(lines)+'\n'
                     log('GAMEOVER '+lines[0]+' '+lines[2])
                     try:

@@ -14,6 +14,12 @@ def detect(im):
     gold=(r>165)&(g>75)&(g<225)&(b<86)
     red=(r>92)&(r>g+54)&(r>b+22)
     dark=a.max(2)<90
+    # Retry (クリア失敗): same dialog/button, but a big red broken heart
+    # in the centre. Tapping the green button here restarts for free.
+    if (green[420:500,100:410].mean()>.35
+        and red[280:420,180:340].mean()>.22
+        and dark[100:180,50:450].mean()>.3):
+        return 'retry'
     # Game over: dark dialog, red X top-right, big green continue (900 coins).
     # Never click continue; loop.py records a reflection and taps only the X.
     if (green[420:500,100:410].mean()>.35
