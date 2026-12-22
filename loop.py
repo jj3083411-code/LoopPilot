@@ -72,14 +72,14 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.21"
+VERSION="0.22"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
     import urllib.request,zipfile,io,shutil,sys
     try:
         base=f"https://raw.githubusercontent.com/{UPDATE_REPO}/main"
-        with urllib.request.urlopen(base+"/version.txt",timeout=4) as r:
+        with urllib.request.urlopen(base+"/version.txt",timeout=10) as r:
             latest=r.read().decode().strip()
         def vt(v):return tuple(int(x) for x in v.split('.'))
         if vt(latest)<=vt(VERSION):return
@@ -97,7 +97,9 @@ def self_update():
                 if here.resolve() not in dest.parents:continue
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 dest.write_bytes(z.read(name))
-        os.execv(sys.executable,[sys.executable,str(here/'loop.py')])
+        import subprocess
+        subprocess.Popen([sys.executable,str(here/'loop.py')],cwd=str(here))
+        sys.exit(0)
     except Exception as e:
         log('update check failed '+repr(e))
 
