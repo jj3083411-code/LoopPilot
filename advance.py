@@ -30,7 +30,9 @@ def detect(im):
         and red[90:150,430:500].mean()>.07
         and (dark[100:180,50:450].mean()>.3
              or (blue[110:190,60:450].mean()>.35
-                 and white[210:390,60:450].mean()>.40))):
+                 # Real frame crop measured white=.382 (0.91 still
+                 # missed); .40 was calibrated on a window screenshot.
+                 and white[210:390,60:450].mean()>.30))):
         return 'gameover'
     # Retire confirmation (gear -> quit -> '本当にいいですか？' dialog,
     # level 31, 2026-12-23): blue header, white card, big red 'やめる'
