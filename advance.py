@@ -31,23 +31,37 @@ def detect(im):
     # button. The board behind is dimmed, so validate() failed with
     # '歯車・追加枠が見つかりません' and auto-run held/re-registered
     # forever instead of confirming the retire it had just started.
-    if (blue[110:190,60:450].mean()>.35
+    # Checkpoint variant (level33, 2026-12-23): header is red/pink,
+    # not blue ('チェックポイントの進行状況 4/6がリセットされます').
+    # Blue-only header missed it and hold/re-register looped forever
+    # on a static dialog. No green button distinguishes it from
+    # gameover/retry.
+    if ((blue[110:190,60:450].mean()>.35 or red[100:190,60:450].mean()>.35)
         and white[210:390,60:450].mean()>.40
-        and red[410:490,100:410].mean()>.35):
+        and red[410:490,100:410].mean()>.35
+        and green[410:500,100:410].mean()<.10):
         return 'retire'
     # Interstitial ad after restart/clear (2026-12-23): dark overlay,
     # green install button centre, small x at top-right (~870,60 in
     # 1009x1536). Only the x is ever tapped; never install/purchase.
     if dark.mean()>.75 and green[400:460,180:330].mean()>.2:
         return 'ad'
+    # Light playable ad (2026-12-23 level32): beige full-screen, red
+    # targets, no dark overlay / green install button, so it fell to
+    # 'other' and hold/recovery looped forever. Board screens are
+    # never 85%+ near-white beige.
+    if white.mean()>.72 and red[300:600,50:460].mean()>.02 and dark.mean()<.08:
+        return 'adlight'
     if (green[510:600,40:250].mean()>.3
         and blue[510:600,260:470].mean()>.25
         and gold[180:340,160:350].mean()>.15):
         return 'reward'
     # Home level button is green normally but dark navy on super-hard.
+    pink=(r>140)&(b>70)&(g<110)&(r>g+70)
     if (blue[650:760,0:512].mean()>.25
         and (green[530:630,120:390].mean()>.25
-             or dark[530:630,120:390].mean()>.15)):
+             or dark[530:630,120:390].mean()>.15
+             or pink[530:630,120:390].mean()>.25)):
         return 'home'
     return 'other'
 

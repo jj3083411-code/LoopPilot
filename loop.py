@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.87"
+VERSION="0.89"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -243,7 +243,7 @@ def main():
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
-    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
+    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;adlight_step=0;adlight_at=0;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
     detector=L.LoopDetector();loop_reported=0;fire_hist=[]
     # Reflection gate token (0.86): EVERY restart-type tap (game-over X,
     # retry button, gear-quit, home level re-entry after a failure)
@@ -345,7 +345,7 @@ def main():
         keep_on_top(True)
         log(f"登録 {frame}")
     def move(mode):
-        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported
+        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported,adlight_step,adlight_at
         from PIL import ImageTk,ImageDraw
         if mode!=7 and 'frame' not in cfg:raise ValueError('F7で登録してください')
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
@@ -370,6 +370,31 @@ def main():
                     return self.buf.crop((rect[0]-x,rect[1]-y,rect[2]-x,rect[3]-y))
             im=Shot()
         else:im=ImageGrab.grab()
+        if run and mode==9 and 'frame' in cfg:
+            # Screen-no-change watchdog (0.89, user rule 2026-12-23:
+            # notice a static screen yourself). A dialog we do not
+            # recognise used to hold/re-register forever with nobody
+            # noticing the screen never changed. 15s static while
+            # running = stuck: log, full-screen shot, and either let
+            # the known-scene handlers below act or force re-register.
+            try:
+                import numpy as _np
+                _sig=_np.asarray(ImageGrab.grab(bbox=cfg['frame']).convert('L').resize((64,96)),dtype=_np.int16)
+                _now=time.monotonic()
+                if cfg.get('_sig') is None or _np.abs(_sig-cfg['_sig']).mean()>1.0:
+                    cfg['_sig']=_sig;cfg['_sig_since']=_now
+                elif _now-cfg.get('_sig_since',_now)>=15:
+                    cfg['_sig_since']=_now
+                    _scene=detect(L.normalize(ImageGrab.grab().crop(cfg['frame'])))
+                    capture('nochange')
+                    log(f'SCREEN NO CHANGE 15s scene={_scene} hold={hold_msg}')
+                    state.config(text=f'画面変化なし検知（{_scene}）｜ 対処中')
+                    if _scene=='other':
+                        raise ValueError('画面変化なし15秒（未知画面）で再登録へ')
+            except ValueError:
+                raise
+            except Exception:
+                pass
         def hold(message):
             nonlocal hold_since,hold_msg,hold_shot
             now=time.monotonic()
@@ -423,6 +448,25 @@ def main():
                     log('ad closed via X (install not tapped)')
                     nav.sent=time.monotonic();due=time.monotonic()+1
                     state.config(text='広告を閉じた ｜ 画面を確認中')
+                return
+            if run and detect(norm)=='adlight':
+                # Light playable ad: tap only close candidates in the
+                # corners (top-left >> / Close, top-right x), spaced
+                # out; never the centre/install area.
+                now=time.monotonic()
+                if now-adlight_at<6:
+                    state.config(text='広告（明）｜ Close表示待ち');return
+                spots=[(.045,.035),(.07,.035),(.955,.035),(.045,.07)]
+                fx,fy=spots[adlight_step%len(spots)];adlight_step+=1;adlight_at=now
+                x,y,r,d=cfg['frame'];point=(x+round(fx*(r-x)),y+round(fy*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='adlight' and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log(f'adlight close tap step={adlight_step} at {fx},{fy} (install not tapped)')
+                    due=now+1;state.config(text='広告（明）を閉じ試行 ｜ 確認中')
                 return
             if run and detect(norm)=='retire':
                 # Gear-quit confirmation dialog: tap the red 'やめる'
@@ -759,13 +803,17 @@ def main():
         if not tap(.80,.92):return False     # gear
         time.sleep(.8)
         if not tap(.50,.79):return False     # quit
-        time.sleep(.8)
-        try:
-            if detect(L.normalize(ImageGrab.grab().crop(cfg['frame'])))=='retire':
-                if not tap(.493,.588):return False  # やめる (confirm)
-                log('retire confirmed in restart_level')
-        except Exception as e:
-            log(f'retire confirm check failed: {e}')
+        # Dialog animation can take >0.8s; poll up to 3s instead of
+        # one check (missing it left a static dialog nobody handled).
+        for _ in range(10):
+            time.sleep(.3)
+            try:
+                if detect(L.normalize(ImageGrab.grab().crop(cfg['frame'])))=='retire':
+                    if not tap(.493,.588):return False  # やめる (confirm)
+                    log('retire confirmed in restart_level')
+                    break
+            except Exception as e:
+                log(f'retire confirm check failed: {e}');break
         restarts+=1;gate['total_restarts']=int(gate.get('total_restarts',0))+1;gate['in_attempt']=False;save_attempt()
         count=0;prev=None;stage=None;hold_msg=None
         monitor=R.Monitor();nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
