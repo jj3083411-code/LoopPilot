@@ -72,3 +72,29 @@ for free in range(6):
                 if rack and group>5-free:continue
                 assert safe(free,group,rack,rail)==(rail+group<=4 and rail+group<=free+group*rack)
 print('capacity OK')
+
+# --- LoopDetector: progress-gated, both firing paths feed it ---
+def _feed(det,shots):
+    out=None
+    for s in shots:
+        out=det.observe(*s) or out
+    return out
+V=(False,False,True,True,True);F=(10,20,30)
+# Normal rack draining: same pick, board area falling -> no detection
+d=LoopDetector();assert _feed(d,[(3,0.50-0.01*i,V,2,F,(20-i,0,0,0,0)) for i in range(8)]) is None
+# No-op click: identical state 3x -> detected on the 3rd, pick blocked
+d=LoopDetector();assert d.observe(1,0.5,V,0,F) is None and d.observe(1,0.5,V,0,F) is None
+hit=d.observe(1,0.5,V,0,F);assert hit and hit[0]==1 and 1 in BLOCKED,hit
+# Two-pick rack cycle, no progress -> detected within 6 shots
+d=LoopDetector();hit=_feed(d,[(3+i%2,0.5,(False,False,True,True,True) if i%2 else (True,False,True,True,True),2,F,(9,9,0,0,0)) for i in range(6)])
+assert hit,hit
+# Five-pick rotation, no progress -> detected within 10 shots
+d=LoopDetector();hit=_feed(d,[(i%5,0.5,V,2,F) for i in range(10)]);assert hit,hit
+# Front row advancing (queue progression), board flat -> no detection
+d=LoopDetector();assert _feed(d,[(0,0.5,(True,)*5,1,(i,20,30)) for i in range(8)]) is None
+# Rack amounts draining even if area reads flat -> no detection
+d=LoopDetector();assert _feed(d,[(3,0.5,V,2,F,(30-3*i,0,0,0,0)) for i in range(8)]) is None
+# Blocked pick unblocks after the board peels >1%
+d=LoopDetector();_feed(d,[(1,0.5,V,0,F)]*3);assert 1 in BLOCKED
+d.observe(2,0.48,V,0,F);assert 1 not in BLOCKED
+print('loop detector OK')

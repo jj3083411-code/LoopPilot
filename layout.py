@@ -271,6 +271,81 @@ def changed(a,b):
     d=np.abs(np.asarray(a,dtype=np.int16)-np.asarray(b,dtype=np.int16))
     return (d.max(2)>24).sum()>=4
 
+def stitch_fraction(im):
+    # Fraction of the board crop covered by stitches. BOARD sits inside
+    # the rail track, so rail bobbins do not pollute this; a falling
+    # fraction is direct evidence that shots are consuming the board.
+    z=pigments(im.crop(BOARD).resize((270,305),Image.Resampling.BILINEAR))
+    return float((z>=0).mean())
+
+class LoopDetector:
+    """Progress-gated loop detection, fed by BOTH firing paths.
+
+    The old detector only watched the normal path, so the emergency
+    rack-relaunch path (rack >=4) could refire the same rack bobbin
+    forever without ever being counted (level 30, 2026-12-23). It also
+    counted repeated picks alone, which false-positives on a rack
+    bobbin legitimately draining, and its exact board hash changed
+    with animation, so real loops escaped. A loop here means: shots
+    are being fired and nothing progresses -- board stitch area does
+    not fall, the front row does not advance, rack occupancy does not
+    drain, and rack amounts do not decrease.
+    """
+    AREA_EPS=0.002   # ~2 stitches over the whole window = no progress
+    def __init__(self):
+        self.hist=[];self.blocked_at={};self.cooldown=0
+    def reset(self):
+        self.hist.clear();self.blocked_at.clear();self.cooldown=0;BLOCKED.clear()
+    def _amounts_ok(self,w):
+        return all(x['amounts'] and all(isinstance(a,int) and a>=0 for a in x['amounts']) for x in (w[0],w[-1]))
+    def _progress(self,w):
+        if w[0]['area']-w[-1]['area']>self.AREA_EPS:return True
+        if len({x['front'] for x in w})>1:return True
+        free=[sum(x['vac']) for x in w]
+        if max(free)-min(free)>1:return True
+        if self._amounts_ok(w) and sum(w[0]['amounts'])-sum(w[-1]['amounts'])>=3:return True
+        return False
+    def observe(self,pick,area,vac,live,front,amounts=()):
+        """Record one intended shot. Return (blocked_pick, reason) when
+        this shot completes a no-progress loop, else None. The caller
+        must not fire a shot for which this returns a result."""
+        for j,a0 in list(self.blocked_at.items()):
+            if a0-area>0.01:  # board peeled since the block: retry it
+                BLOCKED.discard(j);del self.blocked_at[j]
+        self.hist.append({'pick':pick,'area':area,'vac':tuple(vac),'live':live,
+                          'front':tuple(front),'amounts':tuple(amounts)})
+        del self.hist[:-14]
+        if self.cooldown:
+            self.cooldown-=1;return None
+        h=self.hist;reason=None;block=pick
+        # A) No-op click: same pick, identical state three times.
+        #    A rear-tethered / unclickable bobbin looks exactly like
+        #    this; a draining rack bobbin changes amount or area.
+        if len(h)>=3:
+            w=h[-3:]
+            keys={(x['vac'],x['live'],x['front']) for x in w}
+            amt_same=not self._amounts_ok(w) or len({x['amounts'] for x in w})==1
+            if len({x['pick'] for x in w})==1 and len(keys)==1 and amt_same \
+               and max(x['area'] for x in w)-min(x['area'] for x in w)<=self.AREA_EPS:
+                reason=f'同じ発射#{pick+1}を3回、盤面・棚・走行が不変（クリック無効の疑い）'
+        # B) No-progress window: catches 2-4 pick cycles at 6 shots and
+        #    wider rotations at 10, but only when nothing progressed.
+        if reason is None:
+            for n in (6,10):
+                if len(h)<n:continue
+                w=h[-n:]
+                if self._progress(w):continue
+                from collections import Counter
+                picks=Counter(x['pick'] for x in w)
+                if n==6 and len(picks)>4:continue
+                block=picks.most_common(1)[0][0]
+                reason=(f'直近{n}手で進捗なし（盤面変化{(w[0]["area"]-w[-1]["area"])*100:.2f}%、'
+                        f'発射先{sorted(p+1 for p in picks)}、最頻#{block+1}）')
+                break
+        if reason is None:return None
+        BLOCKED.add(block);self.blocked_at[block]=area;self.cooldown=4
+        return block,reason
+
 from pathlib import Path
 DIGITS=np.load(Path(__file__).with_name('digits.npy'),allow_pickle=False)
 class Wait(ValueError):pass

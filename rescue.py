@@ -40,6 +40,9 @@ def options(im,live,mask):
     candidates=[]
     for j,occupied in enumerate(mask):
         if not occupied:continue
+        # Loop-blocked rack slots stay blocked on the emergency path
+        # too; bypassing BLOCKED here was the level-30 loop.
+        if L.NCOL+j in L.BLOCKED:continue
         l=r=j
         while l and rods[l-1]:l-=1
         while r<4 and rods[r]:r+=1

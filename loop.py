@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.78"
+VERSION="0.79"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -244,7 +244,7 @@ def main():
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
-    loop_hist=[];loop_reported=0;fire_hist=[];gameover_at=0
+    detector=L.LoopDetector();loop_reported=0;fire_hist=[];gameover_at=0
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -387,7 +387,7 @@ def main():
                     finally:u.mouse_event(4,0,0,0,0)
                     log('retry tapped (もう一度挑戦)')
                     nav.phase='loading';nav.since=nav.ref=None;nav.sent=time.monotonic()
-                    monitor=R.Monitor();prev=None;stage=None;count=0;due=time.monotonic()+1
+                    monitor=R.Monitor();prev=None;stage=None;count=0;detector.reset();due=time.monotonic()+1
                     state.config(text='再挑戦 ｜ 次の盤面を確認中')
                 return
             if run and detect(norm)=='gameover':
@@ -440,7 +440,7 @@ def main():
                         return
                     if nav.since is None:nav.since=now
                     if now-nav.since<.8:return
-                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;L.BLOCKED.clear();loop_hist.clear();state.config(text='次のステージを確認')
+                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;detector.reset();state.config(text='次のステージを確認')
                     return
                 if not guard or nav.phase=='home' or nav.since is not None or detect(norm) in ('reward','home'):
                     target=nav.watch(norm,now)
@@ -492,6 +492,13 @@ def main():
                         return hold('棚が変化・再確認')
                 except ValueError:return hold('棚の再確認')
                 if not valid() or not covers(logical(point),h) or u.GetAsyncKeyState(1)&32768 or any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)):raise ValueError('緊急操作中断')
+                # Emergency shots go through loop detection too: this
+                # path bypassed it entirely and refired the same rack
+                # bobbin forever (level 30, 2026-12-23).
+                hit=detector.observe(L.NCOL+j,L.stitch_fraction(fresh),tuple(not m for m in mask),active,
+                    tuple(L.color(fresh,i) for i in range(L.NCOL)),rack_amounts(fresh,tuple(not m for m in mask)))
+                if hit:
+                    report_loop(*hit);return hold(f'ループ検出 ｜ #{hit[0]+1}を除外して別候補へ')
                 u.SetCursorPos(*logical(point))
                 if cursor()!=logical(point) or not covers(logical(point),h) or not valid():raise ValueError('対象外の位置')
                 u.mouse_event(2,0,0,0,0)
@@ -568,6 +575,11 @@ def main():
         if not covers(logical(p),h):
             toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
             u.SetForegroundWindow(h);time.sleep(0.2)
+        if mode==9 and 'frame' in cfg:
+            hit=detector.observe(j,L.stitch_fraction(norm),tuple(vac),live,
+                tuple(L.color(norm,i) for i in range(L.NCOL)),rack_amounts(norm,tuple(vac)))
+            if hit:
+                report_loop(*hit);return hold(f'ループ検出 ｜ #{hit[0]+1}を除外して別候補へ')
         u.SetCursorPos(*logical(p))
         if cursor()!=logical(p) or not covers(logical(p),h):raise ValueError('クリック先を確認できません')
         u.mouse_event(2,0,0,0,0)
@@ -577,39 +589,6 @@ def main():
         try:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,rates[j] if j<len(rates) else None,sum(vac),live))
         except Exception:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,None,sum(vac),live))
         del fire_hist[:-30]
-        if mode==9 and 'frame' in cfg:
-            # Loop detection: same board signature + same pick repeated
-            # with no board progress. Report once per episode with a
-            # full-screen shot for the main agent / user.
-            try:
-                if count%30==0:L.BLOCKED.clear()
-                sig=hash(norm.crop(L.BOARD).resize((54,61)).tobytes())
-                loop_hist.append((sig,j,tuple(vac),time.monotonic()))
-                del loop_hist[:-16]
-                same=[x for x in loop_hist if x[0]==sig]
-                same_pick=[x for x in loop_hist[-8:] if x[1]==j]
-                # Two-cycle loop (#3,#5,#3,#5...): the old >=8-in-10
-                # test plus a 120s report cooldown let the level-30
-                # #3/#5 loop run undetected (2026-12-23). Detect at
-                # >=5-in-8, block immediately every time, and only
-                # rate-limit the screenshot/report to 45s.
-                picks=[x[1] for x in loop_hist[-8:]]
-                cycle=len(picks)>=6 and len(set(picks[-6:]))<=2
-                if len(same)>=3 or len(same_pick)>=5 or cycle:
-                    L.BLOCKED.add(j);loop_hist.clear()
-                    if time.monotonic()-loop_reported<=45:
-                        log(f'LOOP DETECTED (blocked #{j+1}, report cooldown)')
-                        raise RuntimeError('loop blocked')
-                    loop_reported=time.monotonic()
-                    shot=capture('loop')
-                    reason=f'同じ盤面{len(same)}回/同じ発射#{j+1}が直近10手で{len(same_pick)}回、進捗なしの可能性'
-                    log('LOOP DETECTED '+reason+f' shot={shot}')
-                    try:
-                        Path(__file__).with_name('loop-report.txt').write_text(
-                            time.strftime('%Y-%m-%d %H:%M:%S ')+reason+f'\nshot=diag/{shot}\nrates={rates}\n',encoding='utf-8')
-                    except Exception:pass
-                    state.config(text='ループ検出 ｜ 報告用スクショ保存済み')
-            except Exception:pass
         if mode==9:
             prev=(small,live,vac,j);due=time.monotonic()+wait;run=True
             state.config(text=f'自動実行中 {count}/300　候補 #{j+1}')
@@ -622,6 +601,26 @@ def main():
             return name
         except Exception:
             return None
+    def rack_amounts(im,vac):
+        out=[]
+        for i in range(5):
+            if vac[i]:out.append(0)
+            else:
+                v=R.remaining(im,i);out.append(v if isinstance(v,int) and v>=0 else -1)
+        return tuple(out)
+    def report_loop(blocked_pick,reason):
+        nonlocal loop_reported
+        log(f'LOOP DETECTED blocked=#{blocked_pick+1} '+reason)
+        if time.monotonic()-loop_reported<=45:
+            state.config(text=f'ループ検出 ｜ #{blocked_pick+1}を除外（報告は間引き中）');return
+        loop_reported=time.monotonic()
+        shot=capture('loop')
+        log('LOOP DETECTED '+reason+f' shot={shot}')
+        try:
+            Path(__file__).with_name('loop-report.txt').write_text(
+                time.strftime('%Y-%m-%d %H:%M:%S ')+reason+f'\nblocked=#{blocked_pick+1}\nshot=diag/{shot}\n',encoding='utf-8')
+        except Exception:pass
+        state.config(text='ループ検出 ｜ 全画面スクショ保存済み、別候補へ')
     def restart_level(reason):
         """Stuck -> gear -> quit to home; nav then re-enters the level.
         Never clicks coin buttons (+bobbin/shuffle are coin dialogs)."""
