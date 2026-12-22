@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.49"
+VERSION="0.50"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -509,40 +509,32 @@ def main():
         except Exception:
             return None
     def restart_level(reason):
-        """Stuck -> tap the restart (circular-arrow) button and verify the
-        board actually reset. If a confirm dialog appears instead, save a
-        diagnostic frame and stop rather than clicking blind."""
+        """Stuck -> gear -> quit to home; nav then re-enters the level.
+        Never clicks coin buttons (+bobbin/shuffle are coin dialogs)."""
         nonlocal count,prev,due,restarts,monitor,stage,hold_msg
         if 'frame' not in cfg or restarts>=30:return False
         h=cfg['win']
-        point=L.screen(cfg["frame"],395,1390)
-        if h!=u.GetForegroundWindow() or rect(h)!=cfg['area'] or not covers(logical(point),h):
-            return False
+        if h!=u.GetForegroundWindow():return False
+        x,y,r,d=cfg['frame'];w,hh=r-x,d-y
+        def tap(fx,fy):
+            point=(x+round(fx*w),y+round(fy*hh))
+            if not covers(logical(point),h):return False
+            u.SetCursorPos(*logical(point));time.sleep(.15)
+            u.mouse_event(2,0,0,0,0)
+            try:time.sleep(.055)
+            finally:u.mouse_event(4,0,0,0,0)
+            return True
         capture('before-restart')
-        u.SetCursorPos(*logical(point))
-        if cursor()!=logical(point) or not covers(logical(point),h):return False
-        u.mouse_event(2,0,0,0,0)
-        try:time.sleep(.055)
-        finally:u.mouse_event(4,0,0,0,0)
-        restarts+=1
-        for _ in range(24):
-            time.sleep(.25)
-            if u.GetForegroundWindow()!=h:return False
-            try:
-                norm=L.normalize(ImageGrab.grab().crop(cfg['frame']))
-                L.validate(norm)
-                if L.active(norm)==0 and all(L.empty(img) for t,img in L.slots13(norm)[3:]):
-                    L.plan(norm)
-                    count=0;prev=None;stage=None;hold_msg=None
-                    monitor=R.Monitor();nav.reset();due=time.monotonic()+1
-                    log(f'リスタート成功 {restarts}回目 理由:{reason}')
-                    state.config(text=f'詰まったのでリスタート（{restarts}回目）再開')
-                    return True
-            except ValueError:
-                continue
-        capture('restart-unconfirmed')
-        log('リスタート未確認（確認ダイアログの可能性）diagを確認')
-        return False
+        tap(.95,.17);time.sleep(.4)          # close any coin dialog
+        if not tap(.80,.92):return False     # gear
+        time.sleep(.8)
+        if not tap(.50,.79):return False     # quit
+        restarts+=1;count=0;prev=None;stage=None;hold_msg=None
+        monitor=R.Monitor();nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
+        due=time.monotonic()+1
+        log(f'リスタート {restarts}回目 理由:{reason}')
+        state.config(text=f'詰まったのでリスタート（{restarts}回目）')
+        return True
     def poll():
         nonlocal held,count,fail,run,due,restarts,auto_next,manual_stop
         started=time.monotonic()

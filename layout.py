@@ -160,7 +160,9 @@ def plan(im):
     try:j=rank(scores,skip,free-live)
     except ValueError:
         if live:raise Wait("候補・空き枠の変化待ち")
-        raise
+        pool=[i for i,v in enumerate(rates) if v]
+        if not pool:raise
+        j=max(pool,key=lambda i:(i>=3,rates[i],-i))  # try anyway, restart if stuck
     if j<3:
         l,r,_=chains[j]
         j=max(range(l,r+1),key=lambda i:rates[i] or 0)
