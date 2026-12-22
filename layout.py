@@ -3,7 +3,13 @@ import numpy as np
 
 W,H=1009,1536
 BOARD=(235,142,774,752)
-POINTS=[(374,1145),(504,1145),(635,1145)]+[(x,1038) for x in (234,342,450,558,667)]
+FRONT={3:(374,504,635),4:(305,432,559,686)}
+RACK=(234,342,450,558,667)
+NCOL=3
+POINTS=[(x,1145) for x in FRONT[3]]+[(x,1038) for x in RACK]
+def set_columns(n):
+    global NCOL,POINTS
+    NCOL=n;POINTS=[(x,1145) for x in FRONT[n]]+[(x,1038) for x in RACK]
 def phone(w,h):
     return w>=300 and h>0 and abs(w/h-9/16)<.016
 
@@ -35,16 +41,18 @@ def validate(im):
     if np.asarray(im.crop((270,31,720,42)))[:,:,0].mean()<55:raise ValueError('上レールが見つかりません')
 def slots13(im):
     from loop import patch,mask,hsv
-    return [('new' if i<3 else 'rack',patch(im,p,31)) for i,p in enumerate(POINTS)]
+    detect_columns(im)
+    return [('new' if i<NCOL else 'rack',patch(im,p,31)) for i,p in enumerate(POINTS)]
 def links(im):
     a=np.asarray(im,dtype=np.int16)
-    return [bool((abs(a[1162:1174,x-13:x+13]-[67,59,64]).max(2)>25).mean()>.36) for x in (439,569)]
+    xs=[(FRONT[NCOL][i]+FRONT[NCOL][i+1])//2 for i in range(NCOL-1)]
+    return [bool((abs(a[1162:1174,x-13:x+13]-[67,59,64]).max(2)>25).mean()>.36) for x in xs]
 
 def groups(im):
     a=np.asarray(im,dtype=np.int16)
     rods=links(im)
-    back=[False]*3
-    for j,x in enumerate((439,569)):
+    back=[False]*NCOL
+    for j,x in enumerate([(FRONT[NCOL][i]+FRONT[NCOL][i+1])//2 for i in range(NCOL-1)]):
         for k in (-32,0,32):
             b=a[1231:1246,x+k-7:x+k+7]
             if (abs(b-[67,59,64]).max(2)>26).mean()>.4:
@@ -57,10 +65,10 @@ def groups(im):
                     if left or not right:back[j]=True
                     if right or not left:back[j+1]=True
     out=[]
-    for j in range(3):
+    for j in range(NCOL):
         l=r=j
         while l and rods[l-1]:l-=1
-        while r<2 and rods[r]:r+=1
+        while r<NCOL-1 and rods[r]:r+=1
         out.append((l,r,any(back[l:r+1])))
     return out
 
@@ -112,9 +120,19 @@ def outer(board):
     return z[marks]
 
 def color(im,i):
-    from loop import patch,shade
     x,y=POINTS[i]
-    img=patch(im,(x,y+65 if i<3 else y+2),17)
+    return color_at(im,x,y+65 if i<NCOL else y+2)
+def detect_columns(im):
+    # Level 28+ uses 4 front columns; the old 3-column sample points
+    # land in the gaps, every colour reads None, and plan() reported
+    # '空き5/5 安全に出せる候補なし' on a full board (2026-12-23).
+    scores={n:sum(color_at(im,x,1210) is not None for x in xs) for n,xs in FRONT.items()}
+    best=max(scores,key=lambda n:(scores[n],n==NCOL))
+    if scores[best]>=2 and scores[best]>scores[3 if best==4 else 4]:set_columns(best)
+    return NCOL
+def color_at(im,x,y):
+    from loop import patch,shade
+    img=patch(im,(x,y),17)
     a=np.asarray(img)
     if np.median(a.max(2))<39:return BLACK
     red,green,blue=np.median(a,axis=(0,1))
@@ -126,8 +144,9 @@ def color(im,i):
 def report(im):
     hues=outer(im.crop(BOARD))
     if len(hues)<6:raise ValueError('外周を確認できません')
+    detect_columns(im)
     ans=[]
-    for j in range(8):
+    for j in range(NCOL+5):
         k=color(im,j)
         if k is None:ans.append(None);continue
         d=np.abs(hues-k)
@@ -138,7 +157,7 @@ def report(im):
 def rank(rates,skip,free):
     pool=[j for j,v in enumerate(rates) if v and j not in skip]
     if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
-    return max(pool,key=lambda j:(j>=3,rates[j],-j))
+    return max(pool,key=lambda j:(j>=NCOL,rates[j],-j))
 
 def plan(im):
     from loop import shade
@@ -149,7 +168,7 @@ def plan(im):
     # and plan() waited forever (level 27 start, 2026-12-22).
     live=active(im)
     slots=slots13(im)
-    vacancies=tuple(empty(img) for t,img in slots[3:])
+    vacancies=tuple(empty(img) for t,img in slots[NCOL:])
     free=sum(vacancies)
     if live>free or live>=5:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
     chains=groups(im)
@@ -159,7 +178,7 @@ def plan(im):
     # outright (that left only 1 bobbin running at a time).
     skip={i for i,(l,r,back) in enumerate(chains) if not safe(free,r-l+1,inflight=live)}
     for i,v in enumerate(vacancies):
-        if v or not safe(free,1,True,live):skip.add(i+3)
+        if v or not safe(free,1,True,live):skip.add(i+NCOL)
     rates=report(im)
     # Score a horizontal chain as one action; a rear tether can mean a blocked group.
     scores=rates.copy()
@@ -169,7 +188,7 @@ def plan(im):
     # Rack bobbins first, absolutely: any occupied rack slot beats every
     # front bobbin, even at 0% outer match, so waiting slots drain
     # before new ones are added (user rule, 2026-12-22, strengthened).
-    rack=[i for i in range(3,8) if i not in skip and rates[i] is not None]
+    rack=[i for i in range(NCOL,NCOL+5) if i not in skip and rates[i] is not None]
     if rack:
         j=max(rack,key=lambda i:(rates[i] or 0,-i))
         pick=(rates[j],j,color(im,j),rates[j])
@@ -179,12 +198,16 @@ def plan(im):
         if live>=3:raise Wait("候補・空き枠の変化待ち")
         # Rail below 3: fire the best safe candidate even at 0% outer
         # match rather than idling with an empty rail.
-        pool=[i for i in range(8) if i not in skip and rates[i] is not None]
+        pool=[i for i in range(NCOL+5) if i not in skip and rates[i] is not None]
+        if not pool and all(r is None for r in rates[:NCOL]):
+            # No colour readable at all = layout/detection problem, not a
+            # stuck board. Wait instead of triggering a restart loop.
+            raise Wait('先頭ボビンの色判定待ち')
         if not pool:
             if live:raise Wait("候補・空き枠の変化待ち")
             raise
-        j=max(pool,key=lambda i:(i>=3,rates[i] or 0,-i))
-    if j<3:
+        j=max(pool,key=lambda i:(i>=NCOL,rates[i] or 0,-i))
+    if j<NCOL:
         l,r,_=chains[j]
         j=max(range(l,r+1),key=lambda i:rates[i] or 0)
     pick=(rates[j],j,color(im,j),rates[j])

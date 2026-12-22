@@ -4,7 +4,7 @@ import numpy as np
 import layout as L
 
 def glyph(im,i):
-    x=L.POINTS[i+3][0]
+    x=L.POINTS[L.NCOL+i][0]
     p=np.asarray(im.crop((x-32,974,x+32,1008))).min(2)>200
     return p[1:33].reshape(16,2,32,2).mean((1,3)).astype('f')
 
@@ -20,21 +20,21 @@ def remaining(im,i):
 def inspect(im):
     L.validate(im)
     live=L.active(im)
-    slots=L.slots13(im)[3:]
+    slots=L.slots13(im)[L.NCOL:]
     mask=tuple(not L.empty(p) for _,p in slots)
     return live,mask
 
 def links(im,mask):
     out=[]
     for i in range(4):
-        x=(L.POINTS[3+i][0]+L.POINTS[4+i][0])//2
+        x=(L.POINTS[L.NCOL+i][0]+L.POINTS[L.NCOL+i+1][0])//2
         a=np.asarray(im.crop((x-8,1005,x+8,1018)),dtype=int)
         out.append(mask[i] and mask[i+1] and (np.max(abs(a-[65,57,62]),2)>21).mean()>.30)
     return out
 
 def options(im,live,mask):
     if live>=4 or sum(mask)<4:return []
-    rates=L.report(im)[3:]
+    rates=L.report(im)[L.NCOL:]
     counts=[remaining(im,i) if m else -1 for i,m in enumerate(mask)]
     rods=links(im,mask)
     candidates=[]
@@ -81,7 +81,7 @@ class Monitor:
         if live>=4:return 'wait',None
         for _,j,c,rate,l,r in sorted(options(im,live,mask),reverse=True):
             if not rate and self.dry>=1:return 'wait',None
-            x=L.POINTS[3+l][0];y=L.POINTS[3+r][0]
+            x=L.POINTS[L.NCOL+l][0];y=L.POINTS[L.NCOL+r][0]
             box=(x-32,972,y+32,1070)
             if np.abs(np.asarray(im.crop(box),int)-np.asarray(old[3].crop(box),int)).mean()>12:continue
             return 'fire',(j,c,rate,mask,live,l,r)

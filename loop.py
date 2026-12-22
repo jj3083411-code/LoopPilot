@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.69"
+VERSION="0.70"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -304,7 +304,7 @@ def main():
         if frame is None:raise last
         log(f"F7 frame={frame}")
         def pt(a,b):return L.screen(frame,a,b)
-        points=[('new' if i<3 else 'rack',pt(*q)) for i,q in enumerate(L.POINTS)]
+        points=[('new' if i<L.NCOL else 'rack',pt(*q)) for i,q in enumerate(L.POINTS)]
         gear=pt(731,1410)
         if h!=u.GetForegroundWindow() or any(not covers(logical(q),h) for q in [gear,pt(504,460)]+[v for _,v in points]):
             raise ValueError("ゲームに重なるウィンドウを移動してF7")
@@ -312,7 +312,7 @@ def main():
         cfg[2]=pt(*L.BOARD[:2]);cfg[3]=pt(*L.BOARD[2:])
         cfg[6]=gear;cfg['guard']=patch(im,gear,15)
         slots[:]=points
-        info.config(text='登録 OK ｜ 先頭3列・待機5枠')
+        info.config(text=f'登録 OK ｜ 先頭{L.NCOL}列・待機5枠')
         toggle_compact(True)
         root.geometry(f"+{max(4,frame[0]-372)}+40")
         keep_on_top(True)
@@ -368,7 +368,7 @@ def main():
                     if now-nav.sent<2:return
                     try:
                         L.validate(norm)
-                        if not guard or L.active(norm)!=0 or not all(L.empty(img) for t,img in L.slots13(norm)[3:]) or any(L.color(norm,i) is None for i in range(3)):
+                        if not guard or L.active(norm)!=0 or not all(L.empty(img) for t,img in L.slots13(norm)[L.NCOL:]) or any(L.color(norm,i) is None for i in range(L.NCOL)):
                             raise ValueError()
                     except ValueError:
                         nav.since=None
@@ -419,7 +419,7 @@ def main():
                 stage=None
                 if action=='wait':return hold('帰還・棚の整列を監視中')
                 j,c,rate,mask,active,l,rr=details
-                point=slots[3+j][1]
+                slots[:]=[('new' if i<L.NCOL else 'rack',L.screen(cfg['frame'],*q)) for i,q in enumerate(L.POINTS)];point=slots[L.NCOL+j][1]
                 if count>=300:raise ValueError('300手で停止')
                 check=ImageGrab.grab(bbox=cfg['frame'])
                 fresh=L.normalize(check)
@@ -453,10 +453,10 @@ def main():
                 if live==oldlive and oldvac==vac and oldidx==pick[1] and not L.changed(old,small):
                     return hold('発射反映待ち')
             idx=pick[1]
-            note='棚から再発射' if idx>=3 else f'新規 最大{needs[idx]}個帰還'
+            slots[:]=[('new' if i<L.NCOL else 'rack',L.screen(cfg['frame'],*q)) for i,q in enumerate(L.POINTS)];note='棚から再発射' if idx>=L.NCOL else f'新規 最大{needs[idx]}個帰還'
             try:rates=L.report(norm)
             except Exception:rates=[None]*3
-            row=' / '.join('—' if v is None else f'{v}%' for v in rates[:3])
+            row=' / '.join('—' if v is None else f'{v}%' for v in rates[:L.NCOL])
             info.config(text=f'走行{live} ｜ 空き{sum(vac)} ｜ {note}\n先頭 左・中央・右の外周一致率  {row}')
         else:pick=solve(b,[(t,patch(im,p,r)) for t,p in slots],blocked)
         if not pick:
