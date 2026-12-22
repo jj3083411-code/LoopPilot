@@ -366,7 +366,7 @@ class LoopDetector:
         if reason is None:return None
         BLOCKED.add(block);self.blocked_at[block]=(area,self.shots);self.cooldown=4
         self.detections.append((self.shots,area));self.detections=self.detections[-4:]
-        if len(self.detections)>=3 and self.detections[0][1]-area<0.01:
+        if len(self.detections)>=3 and self.shots-self.detections[0][0]<=45:
             reason='停滞エスカレーション: '+reason+'（検知3回でも進捗なし、リスタートへ）'
             self.detections=[]
         return block,reason
