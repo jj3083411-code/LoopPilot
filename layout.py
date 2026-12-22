@@ -32,7 +32,7 @@ def bright(im,box):
 def validate(im):
     if bright(im,(708,1385,755,1436))<.19 or bright(im,(743,1006,811,1057))<.055:
         raise ValueError('歯車・追加枠が見つかりません。配置を確認')
-    if np.asarray(im.crop((270,31,720,42)))[:,:,0].mean()<185:raise ValueError('上レールが見つかりません')
+    if np.asarray(im.crop((270,31,720,42)))[:,:,0].mean()<55:raise ValueError('上レールが見つかりません')
 def slots13(im):
     from loop import patch,mask,hsv
     return [('new' if i<3 else 'rack',patch(im,p,31)) for i,p in enumerate(POINTS)]
@@ -234,6 +234,13 @@ def detect(im,area):
         raise ValueError("ゲームが画面からはみ出しています。BlueStacksを最大化してF7")
     x,y,r,d=max(x,0),max(y,0),min(r,im.width),min(d,im.height)
     if r-x<320 or d-y<500:raise ValueError("BlueStacksを最大化してください")
+    # Portrait window: game viewport is window minus title bar / side toolbar.
+    if r-x<d-y:
+        for top in (0.04,0.05,0.06,0.03,0.07):
+            for side in (0.06,0.07,0.05,0.08,0.0):
+                f=(x,y+int((d-y)*top),r-int((r-x)*side),d)
+                try:return verified(im,f)
+                except Exception:continue
     a=np.asarray(im.crop((x,y,r,d)).convert('L'))
     h,w=a.shape
     dark=(a[h*3//10:h*7//10]<14).mean(0)>.88
