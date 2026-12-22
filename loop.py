@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.25"
+VERSION="0.26"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -275,6 +275,8 @@ def main():
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
         if not all(k in cfg for k in (2,3,6)) or not slots:raise ValueError('盤面・発射位置・目印を登録')
         h=cfg['win'];box=(*cfg[2],*cfg[3])
+        if mode==8:
+            u.SetForegroundWindow(h);time.sleep(0.35)
         width=box[2]-box[0]
         if min(width,box[3]-box[1])<70:raise ValueError('盤面の角を再登録')
         wait=max(1,min(10,float(delay.get())))
@@ -343,7 +345,7 @@ def main():
                         state.config(text='ホームのレベル更新待ち')
                         return
                     if not guard:return hold('クリア演出・通常報酬を確認中')
-        if delta(patch(im,cfg[6],15),cfg['guard'])>14:raise ValueError('目印が変化。広告・結果画面等を確認')
+        if mode!=8 and delta(patch(im,cfg[6],15),cfg['guard'])>14:raise ValueError('目印が変化。広告・結果画面等を確認')
         if 'frame' in cfg and urgent.get() and mode in (7,9):
             stamp=time.monotonic()
             try:
@@ -387,18 +389,24 @@ def main():
             try:
                 live=L.active(norm)
                 pick,vac,needs=L.plan(norm)
-            except ValueError as e:return hold(str(e))
+            except ValueError as e:
+                if mode!=8:return hold(str(e))
+                log(f'F8 fallback fire slot1: {e}')
+                live=0;pick=(0,0,0,0);vac=[True]*5;needs=[0]*8
             if prev:
                 old,oldlive,oldvac,oldidx=prev
                 if live==oldlive and oldvac==vac and oldidx==pick[1] and not L.changed(old,small):
                     return hold('発射反映待ち')
             idx=pick[1]
             note='棚から再発射' if idx>=3 else f'新規 最大{needs[idx]}個帰還'
-            rates=L.report(norm)
+            try:rates=L.report(norm)
+            except Exception:rates=[None]*3
             row=' / '.join('—' if v is None else f'{v}%' for v in rates[:3])
             info.config(text=f'走行{live} ｜ 空き{sum(vac)} ｜ {note}\n先頭 左・中央・右の外周一致率  {row}')
         else:pick=solve(b,[(t,patch(im,p,r)) for t,p in slots],blocked)
-        if not pick:raise ValueError('候補なし。クリア・特殊色・配置を確認')
+        if not pick:
+            if mode!=8:raise ValueError('候補なし。クリア・特殊色・配置を確認')
+            pick=(0,0,0,0)
         _,j,k,hits=pick
         p=slots[j][1]
         tile=patch(im,p,2*r).resize((78,78))
