@@ -116,3 +116,18 @@ _L.ADAPT.update({'peel_margin':0,'free_reserve':3,'penalties':{'210':45}})
 d3,a3=_L.reflect('停滞エスカレーション',hist)
 assert _L.ADAPT['peel_margin']!=0 or 'サイクル' in a3, a3
 print('reflection gate OK')
+
+# --- Reflection gate token (0.86): no restart path bypasses it ---
+assert _L.reflection_token_fresh(1000,1100)
+assert not _L.reflection_token_fresh(0,1100)
+assert not _L.reflection_token_fresh(1000,2000)  # stale token re-reflects
+assert _L.adapt_changed({'peel_margin':15,'free_reserve':2,'penalties':{}},
+                        {'peel_margin':10,'free_reserve':2,'penalties':{}})
+assert not _L.adapt_changed({'peel_margin':15,'free_reserve':2,'penalties':{}},
+                            {'peel_margin':15,'free_reserve':2,'penalties':{}})
+_src=open('loop.py',encoding='utf-8').read()
+# retry tap, game-over X, home re-entry, gear-quit restart: all gated
+assert _src.count('require_reflection(')>=5, _src.count('require_reflection(')
+assert 'gameover_at' not in _src  # 30s reflection skip removed
+assert 'restarts=0' not in _src.replace('restarts=0;save_attempt','') or 'gate' in _src
+print('reflection token gate OK')

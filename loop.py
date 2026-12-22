@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.85"
+VERSION="0.86"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -92,7 +92,7 @@ def self_update():
                 parts=name.split('/',1)
                 if len(parts)<2 or not parts[1] or name.endswith('/'):continue
                 rel=parts[1]
-                if rel.startswith(('trial.log','diag/','.venv/')):continue
+                if rel.startswith(('trial.log','diag/','.venv/','reflection-','attempt-state.json','loop-report.txt','gameover-')):continue
                 dest=(here/rel).resolve()
                 if here.resolve() not in dest.parents:continue
                 dest.parent.mkdir(parents=True,exist_ok=True)
@@ -244,7 +244,28 @@ def main():
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
-    detector=L.LoopDetector();loop_reported=0;fire_hist=[];gameover_at=0
+    detector=L.LoopDetector();loop_reported=0;fire_hist=[]
+    # Reflection gate token (0.86): EVERY restart-type tap (game-over X,
+    # retry button, gear-quit, home level re-entry after a failure)
+    # requires a fresh reflection token. The token is issued only by
+    # reflect_and_adapt() after a verified strategy change, survives
+    # the restart sequence, and is consumed by the first shot of the
+    # next attempt -- so a second failure always reflects again.
+    # Persisted so a process restart cannot bypass it either.
+    gate={'token_at':0.0,'token_reason':'','total_restarts':0,'in_attempt':False,'from_reward':False}
+    try:
+        _saved=json.loads(Path(__file__).with_name('attempt-state.json').read_text(encoding='utf-8'))
+        if isinstance(_saved,dict):
+            gate.update({k:_saved[k] for k in gate if k in _saved})
+            fire_hist=[tuple(x) for x in _saved.get('fire_hist',[])][-30:]
+    except Exception:pass
+    def save_attempt():
+        try:
+            Path(__file__).with_name('attempt-state.json').write_text(json.dumps({**gate,'fire_hist':fire_hist[-30:]},ensure_ascii=False,default=lambda o:int(o)),encoding='utf-8')
+        except Exception as e:log(f'attempt-state save failed: {e}')
+    def adapt_title():
+        root.title(f"Loop Pilot  |  {VERSION}  |  反省適応{L.ADAPT.get('attempt',0)}回目")
+    adapt_title()
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -324,7 +345,7 @@ def main():
         keep_on_top(True)
         log(f"登録 {frame}")
     def move(mode):
-        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported,gameover_at
+        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported
         from PIL import ImageTk,ImageDraw
         if mode!=7 and 'frame' not in cfg:raise ValueError('F7で登録してください')
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
@@ -404,6 +425,11 @@ def main():
                     state.config(text='広告を閉じた ｜ 画面を確認中')
                 return
             if run and detect(norm)=='retry':
+                # Retry tap IS a restart: no reflection token, no tap.
+                # (Before 0.86 this path tapped directly, bypassing the
+                # gate whenever the game-over dialog was missed.)
+                if not require_reflection('再挑戦画面に到達（ゲームオーバー反省を経由していない）'):
+                    return
                 x,y,r,d=cfg['frame'];point=(x+round(.48*(r-x)),y+round(.581*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                 if detect(latest)=='retry' and valid() and covers(logical(point),h):
@@ -411,7 +437,7 @@ def main():
                     u.mouse_event(2,0,0,0,0)
                     try:time.sleep(.055)
                     finally:u.mouse_event(4,0,0,0,0)
-                    log('retry tapped (もう一度挑戦)')
+                    log(f"retry tapped (もう一度挑戦) 反省トークン:{gate['token_reason']}")
                     nav.phase='loading';nav.since=nav.ref=None;nav.sent=time.monotonic()
                     monitor=R.Monitor();prev=None;stage=None;count=0;detector.reset();due=time.monotonic()+1
                     state.config(text='再挑戦 ｜ 次の盤面を確認中')
@@ -420,12 +446,13 @@ def main():
                 # Game over -> reflection -> adaptation -> X -> retry.
                 # NEVER tap the 900-coin continue; only the red X, and
                 # only after reflection succeeded (0.84).
-                if time.monotonic()-gameover_at>30:
-                    gameover_at=time.monotonic()
-                    shot=capture('gameover')
-                    if not reflect_and_adapt('ゲームオーバー（待機満タン帰還）',shot):
-                        return
-                    state.config(text='ゲームオーバー ｜ 反省・改善反映済み、×で閉じます')
+                # No time-based skip (the old 30s window let a second
+                # game-over close without reflecting). The token makes
+                # re-taps of the SAME dialog not reflect twice, and it
+                # is consumed by the next attempt's first shot.
+                if not require_reflection('ゲームオーバー（待機満タン帰還）','gameover'):
+                    return
+                state.config(text=f"ゲームオーバー ｜ 反省・改善反映済み（適応{L.ADAPT.get('attempt',0)}回目）、×で閉じます")
                 x,y,r,d=cfg['frame'];point=(x+round(.898*(r-x)),y+round(.149*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                 if detect(latest)=='gameover' and valid() and covers(logical(point),h):
@@ -433,7 +460,7 @@ def main():
                     u.mouse_event(2,0,0,0,0)
                     try:time.sleep(.055)
                     finally:u.mouse_event(4,0,0,0,0)
-                    log('gameover closed via X (continue not tapped)')
+                    log(f"gameover closed via X (continue not tapped) 反省トークン:{gate['token_reason']}")
                     nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
                     monitor=R.Monitor();prev=None;stage=None;due=time.monotonic()+1
                     state.config(text='ゲームオーバーを閉じた ｜ 再挑戦を確認中')
@@ -455,10 +482,19 @@ def main():
                         return
                     if nav.since is None:nav.since=now
                     if now-nav.since<.8:return
-                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;detector.reset();state.config(text='次のステージを確認')
+                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;detector.reset();state.config(text='次のステージを確認')
                     return
                 if not guard or nav.phase=='home' or nav.since is not None or detect(norm) in ('reward','home'):
                     target=nav.watch(norm,now)
+                    if target and detect(norm)=='home' and not gate['from_reward']:
+                        # Re-entering a level from home after a failure
+                        # is a restart. Only a reflected restart, a
+                        # clear-reward flow, or a genuine first start
+                        # (no attempt in progress) may tap the level.
+                        if not gate['in_attempt'] and not fire_hist and not L.reflection_token_fresh(gate['token_at'],time.time()):
+                            log('ホームから初回開始（進行中の試行なし、リスタートではない）')
+                        elif not require_reflection('ホームからレベル再入場（反省なしリスタート防止）'):
+                            return
                     if target:
                         x,y,x1,y1=cfg['frame']
                         point=L.screen(cfg['frame'],target[0]*L.W/512,target[1]*L.H/778)
@@ -471,7 +507,10 @@ def main():
                         u.mouse_event(2,0,0,0,0)
                         try:time.sleep(.055)
                         finally:u.mouse_event(4,0,0,0,0)
-                        log("画面遷移 "+nav.phase);nav.clicked(time.monotonic())
+                        log("画面遷移 "+nav.phase+f" 反省トークン:{gate['token_reason'] or 'なし'}")
+                        if nav.phase=='play':gate['from_reward']=True;gate['in_attempt']=False;restarts=0;save_attempt()
+                        elif nav.phase=='home':gate['from_reward']=False;save_attempt()
+                        nav.clicked(time.monotonic())
                         due=time.monotonic()+.5
                         state.config(text='通常報酬を選択' if nav.phase=='home' else 'レベルを選択')
                         return
@@ -522,7 +561,7 @@ def main():
                 monitor.sent(time.monotonic(),mask,active,rate)
                 count+=1;prev=None;due=time.monotonic()+wait;hold_msg=None
                 msg=f'緊急 棚{j+1} 残量{c if c is not None else "?"} 一致{rate}% 棚{sum(mask)} 走行{active} 手数{count}'
-                log(msg);fire_hist.append((time.strftime('%H:%M:%S'),'緊急',j+1,rate,sum(mask),active,L.color(fresh,L.NCOL+j)));del fire_hist[:-30];state.config(text=msg)
+                log(msg);fire_hist.append((time.strftime('%H:%M:%S'),'緊急',j+1,rate,sum(mask),active,L.color(fresh,L.NCOL+j)));del fire_hist[:-30];note_first_shot();state.config(text=msg)
                 return
         if mode==9 and time.monotonic()<due:return
         r=max(5,width//29)
@@ -547,7 +586,7 @@ def main():
             slots[:]=[('new' if i<L.NCOL else 'rack',L.screen(cfg['frame'],*q)) for i,q in enumerate(L.POINTS)];note='棚から再発射' if idx>=L.NCOL else f'新規 最大{needs[idx]}個帰還'
             rates=L.LAST_RATES or [None]*3  # plan() already computed these; recomputing halved fire rate
             row=' / '.join('—' if v is None else f'{v}%' for v in rates[:L.NCOL])
-            info.config(text=f'走行{live} ｜ 空き{sum(vac)} ｜ {note}\n先頭 左・中央・右の外周一致率  {row}')
+            info.config(text=f'走行{live} ｜ 空き{sum(vac)} ｜ {note}\n先頭 左・中央・右の外周一致率  {row}\n反省適応{L.ADAPT.get("attempt",0)}回目 peel{L.ADAPT.get("peel_margin")} 空き確保{L.ADAPT.get("free_reserve")} ペナルティ{L.ADAPT.get("penalties")} 累計リスタート{gate["total_restarts"]}回')
         else:pick=solve(b,[(t,patch(im,p,r)) for t,p in slots],blocked)
         if not pick:
             if mode!=8:raise ValueError('候補なし。クリア・特殊色・配置を確認')
@@ -602,7 +641,7 @@ def main():
         log(f"通常 #{j+1} 空き{sum(vac)} 走行{live}");count+=1;due=time.monotonic()+wait;hold_msg=None
         try:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,rates[j] if j<len(rates) else None,sum(vac),live,L.color(norm,j) if 'frame' in cfg else None))
         except Exception:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,None,sum(vac),live))
-        del fire_hist[:-30]
+        del fire_hist[:-30];note_first_shot()
         if mode==9:
             prev=(small,live,vac,j);due=time.monotonic()+wait;run=True
             state.config(text=f'自動実行中 {count}/300　候補 #{j+1}')
@@ -642,20 +681,39 @@ def main():
                 time.strftime('%Y-%m-%d %H:%M:%S ')+reason+f'\nblocked=#{blocked_pick+1}\nshot=diag/{shot}\n',encoding='utf-8')
         except Exception:pass
         state.config(text='ループ検出 ｜ 全画面スクショ保存済み、別候補へ')
+    def note_first_shot():
+        gate['in_attempt']=True
+        if gate['token_at']:
+            log(f"反省済みリスタート後の初手（反省理由:{gate['token_reason']}、適応{L.ADAPT.get('attempt',0)}回目を反映して再開）")
+            gate['token_at']=0.0;gate['token_reason']=''
+        save_attempt()
+    def require_reflection(reason,shot_tag='before-restart'):
+        if L.reflection_token_fresh(gate['token_at'],time.time()):
+            return True
+        shot=capture(shot_tag)
+        return reflect_and_adapt(reason,shot)
     def reflect_and_adapt(reason,shot=None):
         """Mandatory reflection gate (0.84, user rule 2026-12-23):
         analyse the failed attempt, apply a strategy change for the
         next attempt, and record both BEFORE any restart/retry tap.
         Returns True only when reflection+adaptation succeeded."""
         try:
+            import copy as _copy
+            before=_copy.deepcopy(L.ADAPT)
             diag,action=L.reflect(reason,fire_hist)
+            if not L.adapt_changed(before,L.ADAPT):
+                raise RuntimeError('反省しても戦略が変わっていない')
+            saved=json.loads(Path(__file__).with_name('reflection-state.json').read_text(encoding='utf-8'))
+            if saved.get('attempt')!=L.ADAPT.get('attempt'):
+                raise RuntimeError('反省適応が保存されていない')
             txt=(time.strftime('%Y-%m-%d %H:%M:%S ')+f'REFLECTION version={VERSION} reason={reason} shot=diag/{shot}\n'
                  f'反省: {diag}\n改善(次回に反映済み): {action}\n'
                  f'直近発射: '+', '.join(f'{x[0]} {x[1]}#{x[2]} 一致{x[3]}% 空き{x[4]} 走行{x[5]}' for x in fire_hist[-20:])+'\n')
             Path(__file__).with_name('reflection-report.txt').write_text(txt,encoding='utf-8')
             with Path(__file__).with_name('reflection-history.txt').open('a',encoding='utf-8') as fp:fp.write(txt+'---\n')
             log('REFLECTION '+diag+' / '+action)
-            state.config(text='反省・改善を反映済み ｜ リスタートします')
+            gate['token_at']=time.time();gate['token_reason']=reason;save_attempt();adapt_title()
+            state.config(text=f"反省・改善を反映済み（適応{L.ADAPT.get('attempt',0)}回目）｜ リスタートします: {action[:60]}")
             return True
         except Exception as e:
             log(f'REFLECTION FAILED, restart blocked: {e}')
@@ -667,8 +725,7 @@ def main():
         Never clicks coin buttons (+bobbin/shuffle are coin dialogs)."""
         nonlocal count,prev,due,restarts,monitor,stage,hold_msg
         if 'frame' not in cfg or restarts>=30:return False
-        shot=capture('before-restart')
-        if not reflect_and_adapt(reason,shot):return False
+        if not require_reflection(reason):return False
         h=cfg['win']
         if h!=u.GetForegroundWindow():return False
         x,y,r,d=cfg['frame'];w,hh=r-x,d-y
@@ -684,11 +741,12 @@ def main():
         if not tap(.80,.92):return False     # gear
         time.sleep(.8)
         if not tap(.50,.79):return False     # quit
-        restarts+=1;count=0;prev=None;stage=None;hold_msg=None
+        restarts+=1;gate['total_restarts']=int(gate.get('total_restarts',0))+1;gate['in_attempt']=False;save_attempt()
+        count=0;prev=None;stage=None;hold_msg=None
         monitor=R.Monitor();nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
         due=time.monotonic()+1
-        log(f'リスタート {restarts}回目 理由:{reason}')
-        state.config(text=f'詰まったのでリスタート（{restarts}回目）')
+        log(f"リスタート 累計{gate['total_restarts']}回目（連続{restarts}回目）反省済み 理由:{reason}")
+        state.config(text=f"反省・改善反映済みでリスタート（累計{gate['total_restarts']}回目・適応{L.ADAPT.get('attempt',0)}回目）")
         return True
     def poll():
         nonlocal held,count,fail,run,due,restarts,auto_next,manual_stop
@@ -707,7 +765,7 @@ def main():
                     if k==8:
                         move(8)
                     elif k==9:
-                        run=True;restarts=0;count=fail=0;due=time.monotonic();log('F9 start after setup');move(9)
+                        run=True;fail=0;due=time.monotonic();log('F9 start after setup（再開、リスタートではない）');move(9)
                     else:
                         for attempt in range(15):
                             try:move(7);break
@@ -717,7 +775,7 @@ def main():
                 elif k in (8,9):
                     stop('確認中');count=fail=0
                     if k==9:
-                        run=True;restarts=0;due=max(due,time.monotonic());log('F9 start')
+                        run=True;due=max(due,time.monotonic());log('F9 start（再開、リスタートではない）')
                         move(k)
                     else:
                         for attempt in range(15):
@@ -733,7 +791,7 @@ def main():
                 # Auto register + start: synthetic F7/F9 may not reach us.
                 auto_next=time.monotonic()+5
                 try:
-                    setup(7);run=True;restarts=0;count=fail=0;due=time.monotonic();log('auto start');move(9)
+                    setup(7);run=True;fail=0;due=time.monotonic();log('auto start（再開、リスタートではない）');move(9)
                 except Exception as e:
                     if '安全に出せる候補なし' in str(e) and restart_level(str(e)):
                         run=True;due=time.monotonic()

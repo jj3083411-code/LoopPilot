@@ -22,8 +22,14 @@ try:
     if isinstance(_saved,dict):ADAPT.update({k:_saved[k] for k in ADAPT if k in _saved})
 except Exception:pass
 def _save_adapt():
-    try:(__import__('pathlib').Path(__file__).with_name('reflection-state.json')).write_text(_json.dumps(ADAPT,ensure_ascii=False),encoding='utf-8')
-    except Exception:pass
+    # Must raise on failure: a reflection that was not persisted must
+    # block the restart, not silently pass the gate (0.86).
+    (__import__('pathlib').Path(__file__).with_name('reflection-state.json')).write_text(_json.dumps(ADAPT,ensure_ascii=False),encoding='utf-8')
+def reflection_token_fresh(token_at,now,ttl=600):
+    return bool(token_at) and 0<=now-token_at<=ttl
+def adapt_changed(before,after):
+    keys=('peel_margin','free_reserve','penalties')
+    return any(before.get(k)!=after.get(k) for k in keys)
 def reflect(reason,hist):
     """Analyse the failed attempt and adapt strategy. hist entries:
     (time,kind,pick1based,rate,free,live[,colour]). Returns
