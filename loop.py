@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.42"
+VERSION="0.43"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -139,7 +139,8 @@ def main():
         CB=ctypes.WINFUNCTYPE(ctypes.c_bool,w.HWND,w.LPARAM)
         def cb(h,_):
             t=win_title(h).lower()
-            if 'bluestacks' in t or 'yarn loop' in t:found.append(h)
+            if t=='bluestacks app player':found.insert(0,h)
+            elif 'yarn loop' in t:found.append(h)
             return True
         try:u.EnumWindows(CB(cb),0)
         except Exception:pass
