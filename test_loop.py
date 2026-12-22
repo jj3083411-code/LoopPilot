@@ -175,3 +175,12 @@ assert 'UPDATE GATE' in _src2
 # reflect_and_adapt must not issue a token directly anymore
 assert "gate['token_at']=time.time();gate['token_reason']=reason" not in _src2
 print('hard update gate OK')
+
+# --- Game-over blue-dialog variant (0.91): level33 03:08 missed ---
+_go=Image.new('RGB',(1009,1536),(20,20,30));_dr=_Draw.Draw(_go)
+_dr.rectangle((80,200,930,380),fill=(0,80,255))      # blue header
+_dr.rectangle((80,400,930,780),fill=(255,250,240))   # white card
+_dr.rectangle((180,800,830,980),fill=(40,200,60))    # green continue 900
+_dr.ellipse((860,210,960,310),fill=(230,30,30))      # red X top-right
+assert _detect(_go)=='gameover', _detect(_go)
+print('gameover blue variant OK')

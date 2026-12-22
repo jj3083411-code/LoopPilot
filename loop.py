@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.90"
+VERSION="0.91"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -243,7 +243,7 @@ def main():
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set();update_check_at=0.0
-    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;adlight_step=0;adlight_at=0;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
+    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;adlight_step=0;adlight_at=0;ad_at=0;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
     detector=L.LoopDetector();loop_reported=0;fire_hist=[]
     # Reflection gate token (0.86): EVERY restart-type tap (game-over X,
     # retry button, gear-quit, home level re-entry after a failure)
@@ -345,7 +345,7 @@ def main():
         keep_on_top(True)
         log(f"登録 {frame}")
     def move(mode):
-        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported,adlight_step,adlight_at
+        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported,adlight_step,adlight_at,ad_at
         from PIL import ImageTk,ImageDraw
         if mode!=7 and 'frame' not in cfg:raise ValueError('F7で登録してください')
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
@@ -438,6 +438,11 @@ def main():
                 # install/purchase buttons.
                 if not ad_close_ready(norm):
                     state.config(text='広告 ｜ ×表示待ち');return
+                # Cooldown (0.91): due=now+1 was ignored by scene
+                # handlers, so the x was tapped 19x in 8s (03:06 log).
+                if time.monotonic()-ad_at<4:
+                    state.config(text='広告 ｜ ×タップ済み、遷移待ち');return
+                ad_at=time.monotonic()
                 x,y,r,d=cfg['frame'];point=(x+round(.862*(r-x)),y+round(.039*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                 if detect(latest)=='ad' and ad_close_ready(latest) and valid() and covers(logical(point),h):

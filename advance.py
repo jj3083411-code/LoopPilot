@@ -20,11 +20,17 @@ def detect(im):
         and red[280:420,180:340].mean()>.22
         and dark[100:180,50:450].mean()>.3):
         return 'retry'
-    # Game over: dark dialog, red X top-right, big green continue (900 coins).
+    # Game over: red X top-right, big green continue (900 coins).
     # Never click continue; loop.py records a reflection and taps only the X.
+    # Blue-dialog variant (level33, 2026-12-23 03:08): '本当にいいですか？'
+    # blue header + white card + green 続行900 + 400JPY offer below.
+    # Dark-header-only check missed it -> 'other' -> hold/re-register
+    # loop for minutes on a static game-over dialog (no reflection).
     if (green[420:500,100:410].mean()>.35
         and red[90:150,430:500].mean()>.07
-        and dark[100:180,50:450].mean()>.3):
+        and (dark[100:180,50:450].mean()>.3
+             or (blue[110:190,60:450].mean()>.35
+                 and white[210:390,60:450].mean()>.40))):
         return 'gameover'
     # Retire confirmation (gear -> quit -> '本当にいいですか？' dialog,
     # level 31, 2026-12-23): blue header, white card, big red 'やめる'
