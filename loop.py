@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.84"
+VERSION="0.85"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -307,7 +307,12 @@ def main():
         def pt(a,b):return L.screen(frame,a,b)
         points=[('new' if i<L.NCOL else 'rack',pt(*q)) for i,q in enumerate(L.POINTS)]
         gear=pt(731,1410)
-        if h!=u.GetForegroundWindow() or any(not covers(logical(q),h) for q in [gear,pt(504,460)]+[v for _,v in points]):
+        for _try in range(3):
+            bad=[q for q in [gear,pt(504,460)]+[v for _,v in points] if not covers(logical(q),h)]
+            if h==u.GetForegroundWindow() and not bad:break
+            log(f"setup covers retry fg={win_title(u.GetForegroundWindow())!r} bad={bad}")
+            u.SetForegroundWindow(h);time.sleep(0.6)
+        else:
             raise ValueError("ゲームに重なるウィンドウを移動してF7")
         cfg.update(win=h,area=area,frame=frame,scale=cfg.get('scale',1.0))
         cfg[2]=pt(*L.BOARD[:2]);cfg[3]=pt(*L.BOARD[2:])
@@ -332,7 +337,9 @@ def main():
         wait=max(0.1,min(10,float(delay.get() or 0.3))) if str(delay.get()).replace('.','',1).isdigit() else 0.3
         def valid():
             return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(logical(p),h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
-        if not valid():raise ValueError('画面の位置・前面表示を確認')
+        if not valid():
+            u.SetForegroundWindow(h);time.sleep(0.4)
+            if not valid():raise ValueError('画面の位置・前面表示を確認')
         if mode==9 and 'frame' in cfg:
             class Shot:
                 def __init__(self):
@@ -354,6 +361,25 @@ def main():
                 state.config(text=message)
                 if now-hold_since>=20 and not hold_shot:
                     hold_shot=True;capture('stuck');log('hold 20s: '+message)
+                if now-hold_since>=25:
+                    # Self-recovery (0.85): a transient overlay (e.g. a
+                    # Windows notification over the gear landmark) made
+                    # guard mismatch hold forever on a fresh board.
+                    # If the board itself validates, refresh the guard
+                    # and resume instead of waiting for a human.
+                    try:
+                        fresh=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                        L.validate(fresh)
+                        if detect(fresh) in ('ad','retry','gameover','reward','home'):raise ValueError(detect(fresh))
+                        cfg['guard']=patch(ImageGrab.grab(),cfg[6],15)
+                        nav.reset();hold_msg=None;hold_since=None
+                        log('hold recovery: guard refreshed, resume play')
+                        state.config(text='停滞から自己回復 ｜ 再開')
+                        return
+                    except Exception as e:
+                        if now-hold_since>=60:
+                            hold_msg=None;hold_since=None
+                            raise ValueError(f'停滞60秒で再登録へ: {message} ({e})')
                 return
             raise ValueError(message)
         b=im.crop(box)
