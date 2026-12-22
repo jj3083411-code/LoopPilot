@@ -52,19 +52,21 @@ def links(im):
 def groups(im):
     a=np.asarray(im,dtype=np.int16)
     rods=links(im)
-    back=[False]*NCOL
-    for j,x in enumerate([(FRONT[NCOL][i]+FRONT[NCOL][i+1])//2 for i in range(NCOL-1)]):
-        for k in (-32,0,32):
-            b=a[1231:1246,x+k-7:x+k+7]
-            if (abs(b-[67,59,64]).max(2)>26).mean()>.4:
-                if k:
-                    back[j+int(k>0)]=True
-                else:
-                    def rod(cx):
-                        return (abs(a[1212:1224,cx-5:cx+5]-[67,59,64]).max(2)>26).mean()>.40
-                    left,right=rod(x-15),rod(x+15)
-                    if left or not right:back[j]=True
-                    if right or not left:back[j+1]=True
+    # Rear tether: a thick rod in the front bobbin's colour runs from
+    # its base down to the rear row. Sample the gap band just below
+    # the front bases (above the rear tops): an untethered column
+    # shows only base-edge leak (saturated fraction <=0.16 on the
+    # level 27/28/30 screens), a tethered one >=0.32. The old
+    # midpoint test sampled the rear bobbins themselves and marked
+    # every front bobbin back-linked.
+    back=[]
+    w=55 if NCOL==3 else 45
+    for cx in FRONT[NCOL]:
+        b=a[1210:1224,cx-w:cx+w+1]
+        sat=((b.max(2)-b.min(2))>60).mean()
+        dark=(b.max(2)<40).mean()
+        bright=(b.min(2)>170).mean()
+        back.append(bool(sat>.22 or dark>.28 or bright>.22))
     out=[]
     for j in range(NCOL):
         l=r=j
@@ -179,11 +181,12 @@ def plan(im):
     free=sum(vacancies)
     if live>free or live>=5:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
     chains=groups(im)
-    needs=[min(4,6 if back else r-l+1) for l,r,back in chains]
-    # Keep 3+ bobbins on the rail: reserve by the actual group fired, not
-    # the worst-case return estimate, and do not skip back-linked fronts
-    # outright (that left only 1 bobbin running at a time).
-    skip={i for i,(l,r,back) in enumerate(chains) if not safe(free,r-l+1,inflight=live)}
+    needs=[r-l+1 for l,r,back in chains]
+    # A front bobbin tethered to the rear row cannot be fired at all,
+    # even though it sits in the front row (user rule, 2026-12-23).
+    # Clicking it does nothing and loops with no progress, so exclude
+    # every back-linked chain from the candidates entirely.
+    skip={i for i,(l,r,back) in enumerate(chains) if back or not safe(free,r-l+1,inflight=live)}
     skip|=BLOCKED
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+NCOL)

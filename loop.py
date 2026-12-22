@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.73"
+VERSION="0.74"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -446,6 +446,11 @@ def main():
                 live=L.active(norm)
                 pick,vac,needs=L.plan(norm)
             except ValueError as e:
+                # No safe candidate at all (e.g. every front bobbin is
+                # rear-tethered and the rack is empty) is a genuine
+                # stuck board: let it reach the restart handler instead
+                # of holding forever.
+                if mode==9 and '安全に出せる候補なし' in str(e):raise
                 if mode!=8:return hold(str(e))
                 log(f'F8 fallback fire slot1: {e}')
                 live=0;pick=(0,0,0,0);vac=[True]*5;needs=[0]*8
