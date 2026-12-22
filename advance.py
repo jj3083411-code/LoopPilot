@@ -16,9 +16,15 @@ def detect(im):
     dark=a.max(2)<90
     # Retry (クリア失敗): same dialog/button, but a big red broken heart
     # in the centre. Tapping the green button here restarts for free.
+    # Blue-dialog retry variant (level34, 2026-12-23 03:15): same
+    # blue header/white card as gameover, red broken heart centre.
+    # Dark-only check fell through to 'gameover', so the X was tapped
+    # every second forever instead of the free retry button.
     if (green[420:500,100:410].mean()>.35
         and red[280:420,180:340].mean()>.22
-        and dark[100:180,50:450].mean()>.3):
+        and (dark[100:180,50:450].mean()>.3
+             or (blue[110:190,60:450].mean()>.35
+                 and white[210:390,60:450].mean()>.30))):
         return 'retry'
     # Game over: red X top-right, big green continue (900 coins).
     # Never click continue; loop.py records a reflection and taps only the X.

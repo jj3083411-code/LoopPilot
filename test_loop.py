@@ -192,3 +192,13 @@ assert not _L.low_match_wait([11],[20],3,2,3)
 assert not _L.low_match_wait([11],[0],5,2,3)
 assert not _L.low_match_wait([11],[0],3,0,3)
 print('low-match wait OK')
+
+# --- Retry blue-dialog variant (0.94): level34 misread as gameover ---
+_rt=Image.new('RGB',(1009,1536),(20,20,30));_dr=_Draw.Draw(_rt)
+_dr.rectangle((80,200,930,380),fill=(0,80,255))
+_dr.rectangle((80,400,930,780),fill=(255,250,240))
+_dr.ellipse((350,500,660,760),fill=(230,30,30))      # broken heart
+_dr.rectangle((180,800,830,980),fill=(40,200,60))
+_dr.ellipse((860,210,960,310),fill=(230,30,30))
+assert _detect(_rt)=='retry', _detect(_rt)
+print('retry blue variant OK')
