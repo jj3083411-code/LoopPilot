@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.24"
+VERSION="0.25"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -119,6 +119,7 @@ def main():
     u.ShowWindow.argtypes=[w.HWND,ctypes.c_int]
     u.SetForegroundWindow.argtypes=[w.HWND]
     u.GetSystemMetrics.argtypes=[ctypes.c_int]
+    u.SetWindowPos.argtypes=[w.HWND,w.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_uint]
     u.IsChild.argtypes=[w.HWND,w.HWND]
     def window(p):return u.GetAncestor(u.WindowFromPoint(w.POINT(*p)),2)
     def covers(p,h):
@@ -225,18 +226,34 @@ def main():
         # Shrink/move our overlay so it cannot cover game points during checks.
         toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
         area=rect(h)
-        # If the emulator window spills off-screen (game cropped on the
-        # right, as in the 0.20 debug capture), maximize it first.
         sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
-        if area[0]<-4 or area[1]<-4 or area[2]>sw+4 or area[3]>sh+4 or area[2]-area[0]<sw-40:
-            u.ShowWindow(h,3)  # SW_MAXIMIZE
-            time.sleep(0.7)
-            u.SetForegroundWindow(h)
-            time.sleep(0.3)
+        log(f"F7 area={area} screen={sw}x{sh}")
+        # Always force the emulator to fill the screen: in the debug
+        # captures the game was cropped on the right because the window
+        # was shifted/wider than the screen, and conditional maximize
+        # did not trigger reliably.
+        u.ShowWindow(h,9)  # SW_RESTORE first so maximize re-applies
+        time.sleep(0.3)
+        u.ShowWindow(h,3)  # SW_MAXIMIZE
+        time.sleep(0.8)
+        u.SetForegroundWindow(h)
+        time.sleep(0.3)
+        area=rect(h)
+        if area[0]<-4 or area[1]<-4 or area[2]>sw+4 or area[3]>sh+4:
+            u.SetWindowPos(h,0,0,0,sw,sh,0x0040)  # SWP_SHOWWINDOW
+            time.sleep(0.8)
+            u.SetForegroundWindow(h);time.sleep(0.3)
             area=rect(h)
-            log(f"maximized emulator -> {area} screen {sw}x{sh}")
-        im=ImageGrab.grab()
-        frame=L.detect(im,area)
+        log(f"F7 after maximize area={area}")
+        frame=None;last=None
+        for attempt in range(3):
+            im=ImageGrab.grab()
+            try:
+                frame=L.detect(im,area);break
+            except ValueError as e:
+                last=e;log(f"detect attempt {attempt+1} failed: {e}")
+                time.sleep(0.8);area=rect(h)
+        if frame is None:raise last
         def pt(a,b):return L.screen(frame,a,b)
         points=[('new' if i<3 else 'rack',pt(*q)) for i,q in enumerate(L.POINTS)]
         gear=pt(731,1410)
