@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.22"
+VERSION="0.23"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -129,7 +129,7 @@ def main():
         u.GetCursorPos(ctypes.byref(p))
         return p.x,p.y
     root=tk.Tk()
-    root.title("Loop Pilot  |  0.20")
+    root.title(f"Loop Pilot  |  {VERSION}")
     root.configure(bg='#102037')
     root.attributes('-topmost',True)
     root.attributes('-alpha',0.96)
