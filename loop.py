@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.41"
+VERSION="0.42"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -134,6 +134,23 @@ def main():
     def win_title(h):
         buf=ctypes.create_unicode_buffer(256)
         u.GetWindowTextW(h,buf,256);return buf.value
+    def find_bluestacks():
+        found=[]
+        CB=ctypes.WINFUNCTYPE(ctypes.c_bool,w.HWND,w.LPARAM)
+        def cb(h,_):
+            t=win_title(h).lower()
+            if 'bluestacks' in t or 'yarn loop' in t:found.append(h)
+            return True
+        try:u.EnumWindows(CB(cb),0)
+        except Exception:pass
+        return found[0] if found else None
+    def bring_bluestacks():
+        h=find_bluestacks()
+        if not h:return None
+        u.ShowWindow(h,9)  # SW_RESTORE
+        u.ShowWindow(h,3)  # SW_MAXIMIZE
+        u.SetForegroundWindow(h)
+        return h
     def window(p):return u.GetAncestor(u.WindowFromPoint(w.POINT(*p)),2)
     def covers(p,h):
         # BlueStacks renders in a child window; accept any descendant of the
@@ -238,11 +255,11 @@ def main():
         cfg.clear();slots.clear();info.config(text='');preview.config(image='')
         if k==11:return
         h=u.GetForegroundWindow()
-        if not h or h==u.GetAncestor(root.winfo_id(),2):
-            raise ValueError("BlueStacksを手前にしてF7")
-        title=win_title(h)
-        if 'bluestacks' not in title.lower() and 'yarn' not in title.lower():
-            raise ValueError(f"前面はBlueStacksではありません（{title[:40]}）。BlueStacksを手前にしてF7")
+        title=win_title(h) if h else ''
+        if not h or h==u.GetAncestor(root.winfo_id(),2) or ('bluestacks' not in title.lower() and 'yarn' not in title.lower()):
+            h=bring_bluestacks();time.sleep(0.8)
+            if not h:raise ValueError("BlueStacksが見つかりません")
+            title=win_title(h)
         # Shrink/move our overlay so it cannot cover game points during checks.
         toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
         area=rect(h)
