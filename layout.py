@@ -70,23 +70,25 @@ def groups(im):
     # beside the base and count pixels matching the front colour.
     # On that screen: left black right-point 0.83 / left 0.17, white
     # centre 0.30/0.35, right black left-point 1.00 / right 0.00.
-    dx=55 if NCOL==3 else 42
+    # Band test (level 30, 2026-12-23): rear rods pass through the
+    # gap band y1214-1232 under the front base. The old diagonal
+    # points (cx+-55,y1195) hit the neighbouring column's rods and
+    # base shadows: centre black (rear-tethered) read False while
+    # right black (free) read True, so the unusable centre bobbin
+    # was selected repeatedly. In the band, tethered centre dark
+    # fraction is 0.63 vs 0.22 for free neighbours.
     for i,cx in enumerate(FRONT[NCOL]):
         k=color(im,i)
-        scores=[]
-        for s in (-1,1):
-            x,y=cx+s*dx,1195
-            p=a[y-6:y+7,x-6:x+7]
-            if k==BLACK:scores.append((p.max(2)<50).mean())
-            elif k==WHITE:scores.append((p.min(2)>170).mean())
-            elif k is not None and k>255:
-                scores.append(((p.max(2)-p.min(2))>50).mean())
-            elif k is not None:
-                from loop import hsv
-                h=hsv(Image.fromarray(p.astype(np.uint8)))[...,0].astype(np.int16)
-                d=np.abs(h-k);scores.append(((d<=16)|(d>=240)).mean())
-            else:scores.append(0)
-        back.append(bool(max(scores)>.5))
+        p=a[1214:1232,cx-34:cx+34]
+        if k==BLACK:score=(p.max(2)<55).mean()
+        elif k==WHITE:score=(p.min(2)>165).mean()
+        elif k is not None and k>255:score=((p.max(2)-p.min(2))>55).mean()
+        elif k is not None:
+            from loop import hsv
+            h=hsv(Image.fromarray(p.astype(np.uint8)))[...,0].astype(np.int16)
+            d=np.abs(h-k);score=(((d<=16)|(d>=240))&(p.max(2)-p.min(2)>55)).mean()
+        else:score=0
+        back.append(bool(score>.40))
     out=[]
     for j in range(NCOL):
         l=r=j
@@ -308,9 +310,9 @@ class LoopDetector:
     """
     AREA_EPS=0.002   # ~2 stitches over the whole window = no progress
     def __init__(self):
-        self.hist=[];self.blocked_at={};self.cooldown=0
+        self.hist=[];self.blocked_at={};self.cooldown=0;self.shots=0;self.detections=[]
     def reset(self):
-        self.hist.clear();self.blocked_at.clear();self.cooldown=0;BLOCKED.clear()
+        self.hist.clear();self.blocked_at.clear();self.cooldown=0;self.shots=0;self.detections=[];BLOCKED.clear()
     def _amounts_ok(self,w):
         return all(x['amounts'] and all(isinstance(a,int) and a>=0 for a in x['amounts']) for x in (w[0],w[-1]))
     def _progress(self,w):
@@ -324,8 +326,12 @@ class LoopDetector:
         """Record one intended shot. Return (blocked_pick, reason) when
         this shot completes a no-progress loop, else None. The caller
         must not fire a shot for which this returns a result."""
-        for j,a0 in list(self.blocked_at.items()):
-            if a0-area>0.01:  # board peeled since the block: retry it
+        self.shots+=1
+        for j,(a0,n0) in list(self.blocked_at.items()):
+            # Area noise released blocks after 1-2 shots and the same
+            # pick fired again (2026-12-23). Require real peeling
+            # (>3% absolute) and at least 20 shots before retrying.
+            if a0-area>0.03 and self.shots-n0>=20:
                 BLOCKED.discard(j);del self.blocked_at[j]
         self.hist.append({'pick':pick,'area':area,'vac':tuple(vac),'live':live,
                           'front':tuple(front),'amounts':tuple(amounts)})
@@ -358,7 +364,11 @@ class LoopDetector:
                         f'発射先{sorted(p+1 for p in picks)}、最頻#{block+1}）')
                 break
         if reason is None:return None
-        BLOCKED.add(block);self.blocked_at[block]=area;self.cooldown=4
+        BLOCKED.add(block);self.blocked_at[block]=(area,self.shots);self.cooldown=4
+        self.detections.append((self.shots,area));self.detections=self.detections[-4:]
+        if len(self.detections)>=3 and self.detections[0][1]-area<0.01:
+            reason='停滞エスカレーション: '+reason+'（検知3回でも進捗なし、リスタートへ）'
+            self.detections=[]
         return block,reason
 
 from pathlib import Path

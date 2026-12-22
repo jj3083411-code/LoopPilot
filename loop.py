@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.81"
+VERSION="0.82"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -610,6 +610,13 @@ def main():
     def report_loop(blocked_pick,reason):
         nonlocal loop_reported
         log(f'LOOP DETECTED blocked=#{blocked_pick+1} '+reason)
+        if '停滞エスカレーション' in reason:
+            capture('stagnation')
+            try:
+                Path(__file__).with_name('loop-report.txt').write_text(
+                    time.strftime('%Y-%m-%d %H:%M:%S ')+reason+'\n',encoding='utf-8')
+            except Exception:pass
+            restart_level(reason)
         if time.monotonic()-loop_reported<=45:
             state.config(text=f'ループ検出 ｜ #{blocked_pick+1}を除外（報告は間引き中）');return
         loop_reported=time.monotonic()
