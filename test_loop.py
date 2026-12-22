@@ -145,3 +145,14 @@ if _state_backup is None:
 else:
     _state_file.write_bytes(_state_backup)
 print('reflection state preserved OK')
+
+# --- Retire confirmation dialog (0.87): gear-quit must be confirmable ---
+from advance import detect as _detect
+from PIL import ImageDraw as _Draw
+_dlg=Image.new('RGB',(1009,1536),(20,20,30));_dr=_Draw.Draw(_dlg)
+_dr.rectangle((80,200,930,380),fill=(0,80,255))      # blue header
+_dr.rectangle((80,400,930,780),fill=(255,250,240))   # white card
+_dr.rectangle((180,800,830,980),fill=(230,30,30))    # red やめる button
+assert _detect(_dlg)=='retire', _detect(_dlg)
+assert _detect(Image.new('RGB',(1009,1536),(20,20,30)))!='retire'
+print('retire dialog OK')

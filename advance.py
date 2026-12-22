@@ -26,6 +26,15 @@ def detect(im):
         and red[90:150,430:500].mean()>.07
         and dark[100:180,50:450].mean()>.3):
         return 'gameover'
+    # Retire confirmation (gear -> quit -> '本当にいいですか？' dialog,
+    # level 31, 2026-12-23): blue header, white card, big red 'やめる'
+    # button. The board behind is dimmed, so validate() failed with
+    # '歯車・追加枠が見つかりません' and auto-run held/re-registered
+    # forever instead of confirming the retire it had just started.
+    if (blue[110:190,60:450].mean()>.35
+        and white[210:390,60:450].mean()>.40
+        and red[410:490,100:410].mean()>.35):
+        return 'retire'
     # Interstitial ad after restart/clear (2026-12-23): dark overlay,
     # green install button centre, small x at top-right (~870,60 in
     # 1009x1536). Only the x is ever tapped; never install/purchase.

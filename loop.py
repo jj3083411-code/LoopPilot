@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.86"
+VERSION="0.87"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -391,7 +391,7 @@ def main():
                     try:
                         fresh=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                         L.validate(fresh)
-                        if detect(fresh) in ('ad','retry','gameover','reward','home'):raise ValueError(detect(fresh))
+                        if detect(fresh) in ('ad','retry','gameover','retire','reward','home'):raise ValueError(detect(fresh))
                         cfg['guard']=patch(ImageGrab.grab(),cfg[6],15)
                         nav.reset();hold_msg=None;hold_since=None
                         log('hold recovery: guard refreshed, resume play')
@@ -423,6 +423,24 @@ def main():
                     log('ad closed via X (install not tapped)')
                     nav.sent=time.monotonic();due=time.monotonic()+1
                     state.config(text='広告を閉じた ｜ 画面を確認中')
+                return
+            if run and detect(norm)=='retire':
+                # Gear-quit confirmation dialog: tap the red 'やめる'
+                # button only, and only with a fresh reflection token
+                # (confirming a retire IS the restart). The X cancels.
+                if not require_reflection('リタイア確認画面に到達（反省を経由していない）'):
+                    return
+                x,y,r,d=cfg['frame'];point=(x+round(.493*(r-x)),y+round(.588*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='retire' and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log(f"retire confirmed via やめる 反省トークン:{gate['token_reason']}")
+                    nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
+                    monitor=R.Monitor();prev=None;stage=None;count=0;detector.reset();due=time.monotonic()+1
+                    state.config(text='リタイア確定 ｜ ホームを確認中')
                 return
             if run and detect(norm)=='retry':
                 # Retry tap IS a restart: no reflection token, no tap.
@@ -741,6 +759,13 @@ def main():
         if not tap(.80,.92):return False     # gear
         time.sleep(.8)
         if not tap(.50,.79):return False     # quit
+        time.sleep(.8)
+        try:
+            if detect(L.normalize(ImageGrab.grab().crop(cfg['frame'])))=='retire':
+                if not tap(.493,.588):return False  # やめる (confirm)
+                log('retire confirmed in restart_level')
+        except Exception as e:
+            log(f'retire confirm check failed: {e}')
         restarts+=1;gate['total_restarts']=int(gate.get('total_restarts',0))+1;gate['in_attempt']=False;save_attempt()
         count=0;prev=None;stage=None;hold_msg=None
         monitor=R.Monitor();nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
