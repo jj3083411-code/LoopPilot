@@ -103,7 +103,13 @@ assert 1 not in BLOCKED
 print('loop detector OK')
 
 # --- Reflection gate (0.84): every restart must analyse + adapt ---
-import layout as _L
+# Start.cmd runs this file before every launch: the reflection test
+# must NOT overwrite the real adaptation state (it reset attempt5 to
+# the test values on every restart until 0.86). Back up and restore.
+import layout as _L, pathlib as _pl
+_state_file=_pl.Path('reflection-state.json')
+_state_backup=_state_file.read_bytes() if _state_file.exists() else None
+_adapt_backup=dict(_L.ADAPT)
 _L.ADAPT.update({'attempt':0,'peel_margin':15,'free_reserve':2,'penalties':{}})
 hist=[('01:46:00','通常',5,28,2,2,210)]*6+[('01:46:10','通常',4,19,3,2,300)]*4
 diag,action=_L.reflect('停滞エスカレーション: 同じ発射#5',hist)
@@ -131,3 +137,11 @@ assert _src.count('require_reflection(')>=5, _src.count('require_reflection(')
 assert 'gameover_at' not in _src  # 30s reflection skip removed
 assert 'restarts=0' not in _src.replace('restarts=0;save_attempt','') or 'gate' in _src
 print('reflection token gate OK')
+
+# Restore real adaptation state overwritten by the reflection test
+_L.ADAPT.clear();_L.ADAPT.update(_adapt_backup)
+if _state_backup is None:
+    _state_file.unlink(missing_ok=True)
+else:
+    _state_file.write_bytes(_state_backup)
+print('reflection state preserved OK')
