@@ -200,8 +200,16 @@ def plan(im):
     # front bobbin, even at 0% outer match, so waiting slots drain
     # before new ones are added (user rule, 2026-12-22, strengthened).
     rack=[i for i in range(NCOL,NCOL+5) if i not in skip and rates[i] is not None]
+    # Game-over reflection (level 30, 2026-12-23): rack filled to 5/5
+    # (7/13/11/8/20) after repeatedly firing a 0%-match rack bobbin and
+    # adding new front bobbins while returns were still coming. When the
+    # rack is nearly full and nothing on it can be consumed, wait for
+    # returns instead of firing more into a full rack.
+    if rack and live>0 and free<=2 and not any((rates[i] or 0)>0 for i in rack):
+        raise Wait('待機が埋まりかけ・消費できる待機なし、帰還待ち')
     if rack:
-        j=max(rack,key=lambda i:(rates[i] or 0,-i))
+        pool=[i for i in rack if (rates[i] or 0)>0] or rack
+        j=max(pool,key=lambda i:(rates[i] or 0,-i))
         pick=(rates[j],j,color(im,j),rates[j])
         return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)

@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.74"
+VERSION="0.75"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -244,7 +244,7 @@ def main():
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
-    loop_hist=[];loop_reported=0
+    loop_hist=[];loop_reported=0;fire_hist=[];gameover_at=0
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -319,7 +319,7 @@ def main():
         keep_on_top(True)
         log(f"登録 {frame}")
     def move(mode):
-        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported
+        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported,gameover_at
         from PIL import ImageTk,ImageDraw
         if mode!=7 and 'frame' not in cfg:raise ValueError('F7で登録してください')
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
@@ -360,6 +360,39 @@ def main():
         small=b.resize((80,80))
         if 'frame' in cfg:
             norm=L.normalize(im.crop(cfg['frame']))
+            if run and detect(norm)=='gameover':
+                # Game over -> reflection -> improvement -> restart.
+                # NEVER tap the 900-coin continue; only the red X.
+                if time.monotonic()-gameover_at>30:
+                    gameover_at=time.monotonic()
+                    shot=capture('gameover')
+                    from collections import Counter
+                    picks=Counter(x[2] for x in fire_hist[-20:])
+                    lines=[time.strftime('%Y-%m-%d %H:%M:%S ')+f'GAMEOVER version={VERSION} count={count} restarts={restarts} shot=diag/{shot}',
+                           f'直近発射{len(fire_hist[-20:])}手: '+', '.join(f'{x[0]} {x[1]}#{x[2]} 一致{x[3]}% 空き{x[4]} 走行{x[5]}' for x in fire_hist[-20:]),
+                           f'発射先の偏り: {dict(picks)}',
+                           '反省: 待機が満タン時に帰還してゲームオーバー。消費できない待機/新規を空きが少ない状態で送り続けると満タン帰還になる。',
+                           '改善(0.75): 空き2以下で消費できる待機がない時は帰還待ちにし、追加発射しない。ゲームオーバー時は反省記録後に×だけ押して再挑戦へ。']
+                    txt='\n'.join(lines)+'\n'
+                    log('GAMEOVER '+lines[0]+' '+lines[2])
+                    try:
+                        Path(__file__).with_name('gameover-report.txt').write_text(txt,encoding='utf-8')
+                        with Path(__file__).with_name('gameover-history.txt').open('a',encoding='utf-8') as fp:fp.write(txt+'---\n')
+                    except Exception:pass
+                    state.config(text='ゲームオーバー ｜ 反省記録済み、×で閉じます')
+                # tap X only, after re-verifying the dialog is still there
+                x,y,r,d=cfg['frame'];point=(x+round(.898*(r-x)),y+round(.149*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='gameover' and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log('gameover closed via X (continue not tapped)')
+                    nav.phase='home';nav.since=nav.ref=None;nav.sent=time.monotonic()-3
+                    monitor=R.Monitor();prev=None;stage=None;due=time.monotonic()+1
+                    state.config(text='ゲームオーバーを閉じた ｜ 再挑戦を確認中')
+                return
             if run and follow.get() and (nav.phase!='play' or delta(patch(im,cfg[6],15),cfg['guard'])>14 or nav.since is not None or detect(norm) in ('reward','home')):
                 stage=None
                 now=time.monotonic()
@@ -437,7 +470,7 @@ def main():
                 monitor.sent(time.monotonic(),mask,active,rate)
                 count+=1;prev=None;due=time.monotonic()+wait;hold_msg=None
                 msg=f'緊急 棚{j+1} 残量{c if c is not None else "?"} 一致{rate}% 棚{sum(mask)} 走行{active} 手数{count}'
-                log(msg);state.config(text=msg)
+                log(msg);fire_hist.append((time.strftime('%H:%M:%S'),'緊急',j+1,rate,sum(mask),active));del fire_hist[:-30];state.config(text=msg)
                 return
         if mode==9 and time.monotonic()<due:return
         r=max(5,width//29)
@@ -511,6 +544,9 @@ def main():
         try:time.sleep(.055)
         finally:u.mouse_event(4,0,0,0,0)
         log(f"通常 #{j+1} 空き{sum(vac)} 走行{live}");count+=1;due=time.monotonic()+wait;hold_msg=None
+        try:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,rates[j] if j<len(rates) else None,sum(vac),live))
+        except Exception:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,None,sum(vac),live))
+        del fire_hist[:-30]
         if mode==9 and 'frame' in cfg:
             # Loop detection: same board signature + same pick repeated
             # with no board progress. Report once per episode with a

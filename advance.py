@@ -13,11 +13,17 @@ def detect(im):
     blue=(b>150)&(b>r+80)
     gold=(r>165)&(g>75)&(g<225)&(b<86)
     red=(r>92)&(r>g+54)&(r>b+22)
+    dark=a.max(2)<90
+    # Game over: dark dialog, red X top-right, big green continue (900 coins).
+    # Never click continue; loop.py records a reflection and taps only the X.
+    if (green[420:500,100:410].mean()>.35
+        and red[90:150,430:500].mean()>.15
+        and dark[100:180,50:450].mean()>.3):
+        return 'gameover'
     if (green[510:600,40:250].mean()>.3
         and blue[510:600,260:470].mean()>.25
         and gold[180:340,160:350].mean()>.15):
         return 'reward'
-    dark=a.max(2)<90
     # Home level button is green normally but dark navy on super-hard.
     if (blue[650:760,0:512].mean()>.25
         and (green[530:630,120:390].mean()>.25
