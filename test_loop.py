@@ -94,7 +94,25 @@ d=LoopDetector();hit=_feed(d,[(i%5,0.5,V,2,F) for i in range(10)]);assert hit,hi
 d=LoopDetector();assert _feed(d,[(0,0.5,(True,)*5,1,(i,20,30)) for i in range(8)]) is None
 # Rack amounts draining even if area reads flat -> no detection
 d=LoopDetector();assert _feed(d,[(3,0.5,V,2,F,(30-3*i,0,0,0,0)) for i in range(8)]) is None
-# Blocked pick unblocks after the board peels >1%
+# Blocked pick stays blocked on area noise; unblocks only after
+# real peeling (>3%) and at least 20 shots
 d=LoopDetector();_feed(d,[(1,0.5,V,0,F)]*3);assert 1 in BLOCKED
-d.observe(2,0.48,V,0,F);assert 1 not in BLOCKED
+d.observe(2,0.48,V,0,F);assert 1 in BLOCKED
+for i in range(20):d.observe(2,0.46-0.001*i,V,0,(10+i,20,30))
+assert 1 not in BLOCKED
 print('loop detector OK')
+
+# --- Reflection gate (0.84): every restart must analyse + adapt ---
+import layout as _L
+_L.ADAPT.update({'attempt':0,'peel_margin':15,'free_reserve':2,'penalties':{}})
+hist=[('01:46:00','通常',5,28,2,2,210)]*6+[('01:46:10','通常',4,19,3,2,300)]*4
+diag,action=_L.reflect('停滞エスカレーション: 同じ発射#5',hist)
+assert '#5' in diag and 'ペナルティ' in action, (diag,action)
+assert _L.ADAPT['penalties'].get('210',0)>=15 and _L.ADAPT['peel_margin']<15
+diag2,action2=_L.reflect('ゲームオーバー（待機満タン帰還）',hist)
+assert '満タン' in diag2 and _L.ADAPT['free_reserve']==3, (diag2,action2)
+# Saturated knobs still change something
+_L.ADAPT.update({'peel_margin':0,'free_reserve':3,'penalties':{'210':45}})
+d3,a3=_L.reflect('停滞エスカレーション',hist)
+assert _L.ADAPT['peel_margin']!=0 or 'サイクル' in a3, a3
+print('reflection gate OK')

@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.83"
+VERSION="0.84"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -391,26 +391,15 @@ def main():
                     state.config(text='再挑戦 ｜ 次の盤面を確認中')
                 return
             if run and detect(norm)=='gameover':
-                # Game over -> reflection -> improvement -> restart.
-                # NEVER tap the 900-coin continue; only the red X.
+                # Game over -> reflection -> adaptation -> X -> retry.
+                # NEVER tap the 900-coin continue; only the red X, and
+                # only after reflection succeeded (0.84).
                 if time.monotonic()-gameover_at>30:
                     gameover_at=time.monotonic()
                     shot=capture('gameover')
-                    from collections import Counter
-                    picks=Counter(x[2] for x in fire_hist[-20:])
-                    lines=[time.strftime('%Y-%m-%d %H:%M:%S ')+f'GAMEOVER version={VERSION} count={count} restarts={restarts} shot=diag/{shot}',
-                           f'直近発射{len(fire_hist[-20:])}手: '+', '.join(f'{x[0]} {x[1]}#{x[2]} 一致{x[3]}% 空き{x[4]} 走行{x[5]}' for x in fire_hist[-20:]),
-                           f'発射先の偏り: {dict(picks)}',
-                           '反省: 待機が満タン時に帰還してゲームオーバー。消費できない待機/新規を空きが少ない状態で送り続けると満タン帰還になる。',
-                           '改善(0.75-0.76): 空き2以下で消費できる待機がない時は帰還待ちにし、追加発射しない。ゲームオーバー時は反省記録後に×だけ押して再挑戦へ。']
-                    txt='\n'.join(lines)+'\n'
-                    log('GAMEOVER '+lines[0]+' '+lines[2])
-                    try:
-                        Path(__file__).with_name('gameover-report.txt').write_text(txt,encoding='utf-8')
-                        with Path(__file__).with_name('gameover-history.txt').open('a',encoding='utf-8') as fp:fp.write(txt+'---\n')
-                    except Exception:pass
-                    state.config(text='ゲームオーバー ｜ 反省記録済み、×で閉じます')
-                # tap X only, after re-verifying the dialog is still there
+                    if not reflect_and_adapt('ゲームオーバー（待機満タン帰還）',shot):
+                        return
+                    state.config(text='ゲームオーバー ｜ 反省・改善反映済み、×で閉じます')
                 x,y,r,d=cfg['frame'];point=(x+round(.898*(r-x)),y+round(.149*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                 if detect(latest)=='gameover' and valid() and covers(logical(point),h):
@@ -507,7 +496,7 @@ def main():
                 monitor.sent(time.monotonic(),mask,active,rate)
                 count+=1;prev=None;due=time.monotonic()+wait;hold_msg=None
                 msg=f'緊急 棚{j+1} 残量{c if c is not None else "?"} 一致{rate}% 棚{sum(mask)} 走行{active} 手数{count}'
-                log(msg);fire_hist.append((time.strftime('%H:%M:%S'),'緊急',j+1,rate,sum(mask),active));del fire_hist[:-30];state.config(text=msg)
+                log(msg);fire_hist.append((time.strftime('%H:%M:%S'),'緊急',j+1,rate,sum(mask),active,L.color(fresh,L.NCOL+j)));del fire_hist[:-30];state.config(text=msg)
                 return
         if mode==9 and time.monotonic()<due:return
         r=max(5,width//29)
@@ -585,7 +574,7 @@ def main():
         try:time.sleep(.055)
         finally:u.mouse_event(4,0,0,0,0)
         log(f"通常 #{j+1} 空き{sum(vac)} 走行{live}");count+=1;due=time.monotonic()+wait;hold_msg=None
-        try:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,rates[j] if j<len(rates) else None,sum(vac),live))
+        try:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,rates[j] if j<len(rates) else None,sum(vac),live,L.color(norm,j) if 'frame' in cfg else None))
         except Exception:fire_hist.append((time.strftime('%H:%M:%S'),'通常',j+1,None,sum(vac),live))
         del fire_hist[:-30]
         if mode==9:
@@ -627,11 +616,33 @@ def main():
                 time.strftime('%Y-%m-%d %H:%M:%S ')+reason+f'\nblocked=#{blocked_pick+1}\nshot=diag/{shot}\n',encoding='utf-8')
         except Exception:pass
         state.config(text='ループ検出 ｜ 全画面スクショ保存済み、別候補へ')
+    def reflect_and_adapt(reason,shot=None):
+        """Mandatory reflection gate (0.84, user rule 2026-12-23):
+        analyse the failed attempt, apply a strategy change for the
+        next attempt, and record both BEFORE any restart/retry tap.
+        Returns True only when reflection+adaptation succeeded."""
+        try:
+            diag,action=L.reflect(reason,fire_hist)
+            txt=(time.strftime('%Y-%m-%d %H:%M:%S ')+f'REFLECTION version={VERSION} reason={reason} shot=diag/{shot}\n'
+                 f'反省: {diag}\n改善(次回に反映済み): {action}\n'
+                 f'直近発射: '+', '.join(f'{x[0]} {x[1]}#{x[2]} 一致{x[3]}% 空き{x[4]} 走行{x[5]}' for x in fire_hist[-20:])+'\n')
+            Path(__file__).with_name('reflection-report.txt').write_text(txt,encoding='utf-8')
+            with Path(__file__).with_name('reflection-history.txt').open('a',encoding='utf-8') as fp:fp.write(txt+'---\n')
+            log('REFLECTION '+diag+' / '+action)
+            state.config(text='反省・改善を反映済み ｜ リスタートします')
+            return True
+        except Exception as e:
+            log(f'REFLECTION FAILED, restart blocked: {e}')
+            state.config(text='反省の記録に失敗 ｜ リスタートしません')
+            return False
     def restart_level(reason):
-        """Stuck -> gear -> quit to home; nav then re-enters the level.
+        """Stuck -> reflect+adapt -> gear -> quit to home; nav then
+        re-enters the level. No reflection, no restart (0.84).
         Never clicks coin buttons (+bobbin/shuffle are coin dialogs)."""
         nonlocal count,prev,due,restarts,monitor,stage,hold_msg
         if 'frame' not in cfg or restarts>=30:return False
+        shot=capture('before-restart')
+        if not reflect_and_adapt(reason,shot):return False
         h=cfg['win']
         if h!=u.GetForegroundWindow():return False
         x,y,r,d=cfg['frame'];w,hh=r-x,d-y
@@ -643,7 +654,6 @@ def main():
             try:time.sleep(.055)
             finally:u.mouse_event(4,0,0,0,0)
             return True
-        capture('before-restart')
         tap(.95,.17);time.sleep(.4)          # close any coin dialog
         if not tap(.80,.92):return False     # gear
         time.sleep(.8)

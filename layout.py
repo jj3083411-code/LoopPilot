@@ -8,6 +8,72 @@ RACK=(234,342,450,558,667)
 NCOL=3
 BLOCKED=set()
 LAST_RATES=[]
+# --- Reflection adaptation (0.84) -------------------------------------
+# User rule (2026-12-23): restarting is fine, but restarting WITHOUT
+# analysing the failure and updating the next attempt is not. Every
+# restart / game-over must call reflect() first; it diagnoses from the
+# actual firing history, changes at least one strategy knob, persists
+# it to reflection-state.json, and plan() below actually uses the
+# knobs, so the next attempt plays differently -- not the same loop.
+import json as _json
+ADAPT={'attempt':0,'peel_margin':15,'free_reserve':2,'penalties':{}}
+try:
+    _saved=_json.loads((__import__('pathlib').Path(__file__).with_name('reflection-state.json')).read_text(encoding='utf-8'))
+    if isinstance(_saved,dict):ADAPT.update({k:_saved[k] for k in ADAPT if k in _saved})
+except Exception:pass
+def _save_adapt():
+    try:(__import__('pathlib').Path(__file__).with_name('reflection-state.json')).write_text(_json.dumps(ADAPT,ensure_ascii=False),encoding='utf-8')
+    except Exception:pass
+def reflect(reason,hist):
+    """Analyse the failed attempt and adapt strategy. hist entries:
+    (time,kind,pick1based,rate,free,live[,colour]). Returns
+    (diagnosis, countermeasure). Always changes >=1 knob."""
+    from collections import Counter
+    ADAPT['attempt']=int(ADAPT.get('attempt',0))+1
+    recent=list(hist)[-20:]
+    picks=Counter(x[2] for x in recent)
+    dom,domn=picks.most_common(1)[0] if picks else (None,0)
+    rack_n=sum(1 for x in recent if x[2]>NCOL)
+    rates=[x[3] for x in recent if isinstance(x[3],(int,float))]
+    avg=sum(rates)/len(rates) if rates else 0
+    minfree=min((x[4] for x in recent),default=5)
+    colours=[x[6] for x in recent if len(x)>6 and x[6] is not None and x[2]==dom]
+    dom_colour=Counter(colours).most_common(1)[0][0] if colours else None
+    changes=[]
+    if 'ゲームオーバー' in reason or '満タン' in reason or minfree<=0:
+        diag=f'待機満タン帰還。直近{len(recent)}手で空き最小{minfree}、最頻発射#{dom}が{domn}回、平均一致{avg:.0f}%。空きが少ないのに消費できない発射を続けた。'
+        if ADAPT['free_reserve']<3:
+            ADAPT['free_reserve']+=1;changes.append(f"空き確保しきい値 free_reserve->{ADAPT['free_reserve']}（空き{ADAPT['free_reserve']}以下で消費できる待機がなければ帰還待ち）")
+    elif dom is not None and dom>NCOL and domn>=3:
+        diag=f'待機#{dom}を{domn}回繰り返し発射しても盤面が進まなかった（平均一致{avg:.0f}%）。一致率が高く読めても外周の輪郭に阻まれ実際は回収できていない色を撃ち続けた。'
+        if dom_colour is not None:
+            key=str(dom_colour);old=int(ADAPT['penalties'].get(key,0))
+            ADAPT['penalties'][key]=min(45,old+20)
+            if ADAPT['penalties'][key]!=old:changes.append(f'色{key}の優先度ペナルティ {old}->{ADAPT["penalties"][key]}点（次回は同色の待機を後回し）')
+        if ADAPT['peel_margin']>0:
+            ADAPT['peel_margin']=max(0,ADAPT['peel_margin']-5);changes.append(f"外周剥がし優先 peel_margin->{ADAPT['peel_margin']}（先頭で輪郭を剥がす発射を早める）")
+    elif '候補なし' in reason:
+        diag=f'安全に出せる候補なしで詰み。直近{len(recent)}手、最頻#{dom}が{domn}回。後列連結・空き不足で打てる手が尽きた。'
+        if ADAPT['peel_margin']>0:
+            ADAPT['peel_margin']=max(0,ADAPT['peel_margin']-5);changes.append(f"peel_margin->{ADAPT['peel_margin']}（序盤から外周を剥がして詰みを避ける）")
+        if ADAPT['free_reserve']<3:
+            ADAPT['free_reserve']+=1;changes.append(f"free_reserve->{ADAPT['free_reserve']}")
+    else:
+        diag=f'停滞。直近{len(recent)}手（待機発射{rack_n}手）、最頻#{dom}が{domn}回、平均一致{avg:.0f}%、空き最小{minfree}。同じ手の繰り返しで盤面変化がなかった。'
+        if dom_colour is not None:
+            key=str(dom_colour);old=int(ADAPT['penalties'].get(key,0))
+            ADAPT['penalties'][key]=min(45,old+15)
+            if ADAPT['penalties'][key]!=old:changes.append(f'色{key}のペナルティ {old}->{ADAPT["penalties"][key]}点')
+        if ADAPT['peel_margin']>0:
+            ADAPT['peel_margin']=max(0,ADAPT['peel_margin']-5);changes.append(f"peel_margin->{ADAPT['peel_margin']}")
+    if not changes:
+        # Knobs saturated: cycle peel margin back up so the next
+        # attempt still differs from the failed one.
+        ADAPT['peel_margin']=15 if ADAPT['peel_margin']==0 else 0
+        changes.append(f"戦略サイクル peel_margin->{ADAPT['peel_margin']}（飽和したため方針を切り替え）")
+    _save_adapt()
+    return diag,'；'.join(changes)+f"（試行{ADAPT['attempt']}回目の適応、reflection-state.jsonに保存済み）"
+
 POINTS=[(x,1145) for x in FRONT[3]]+[(x,1038) for x in RACK]
 def set_columns(n):
     global NCOL,POINTS
@@ -217,14 +283,18 @@ def plan(im):
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+NCOL)
     rates=report(im)
+    colours=[color(im,j) for j in range(NCOL+5)]
+    # Reflection penalties: colours that repeatedly failed to consume
+    # are deprioritised on the next attempt (0.84).
+    eff=[None if r is None else r-int(ADAPT['penalties'].get(str(colours[j]),0)) for j,r in enumerate(rates)]
     # If every rack slot is loop-blocked, fall through to front
     # peel candidates instead of unblocking the rack: unblocking
     # refired the same non-consuming rack bobbin (2026-12-23).
     # Score a horizontal chain as one action; a rear tether can mean a blocked group.
-    scores=rates.copy()
+    scores=eff.copy()
     for i,(l,r,back) in enumerate(chains):
         if r>l and rates[i]:
-            scores[i]=sum(rates[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
+            scores[i]=sum(eff[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
     # Rack bobbins first, absolutely: any occupied rack slot beats every
     # front bobbin, even at 0% outer match, so waiting slots drain
     # before new ones are added (user rule, 2026-12-22, strengthened).
@@ -234,18 +304,18 @@ def plan(im):
     # adding new front bobbins while returns were still coming. When the
     # rack is nearly full and nothing on it can be consumed, wait for
     # returns instead of firing more into a full rack.
-    if rack and live>0 and free<=2 and not any((rates[i] or 0)>0 for i in rack):
+    if rack and live>0 and free<=int(ADAPT['free_reserve']) and not any((eff[i] or 0)>0 for i in rack):
         raise Wait('待機が埋まりかけ・消費できる待機なし、帰還待ち')
     if rack:
-        pool=[i for i in rack if (rates[i] or 0)>0] or rack
-        j=max(pool,key=lambda i:(rates[i] or 0,-i))
+        pool=[i for i in rack if (eff[i] or 0)>0] or rack
+        j=max(pool,key=lambda i:(eff[i] or 0,-i))
         # Peel override: if a safe front bobbin matches the true outer
         # layer far better than any rack bobbin, fire it first to peel
         # the outline; rack-absolute priority otherwise loops on a
         # colour that cannot collect yet.
         front=[i for i in range(NCOL) if i not in skip and rates[i] is not None]
-        peel=max(front,key=lambda i:rates[i] or 0,default=None)
-        if peel is None or (rates[j] or 0)>=15 or (rates[peel] or 0)<(rates[j] or 0)+15:
+        peel=max(front,key=lambda i:eff[i] or 0,default=None)
+        if peel is None or (eff[j] or 0)>=15 or (eff[peel] or 0)<(eff[j] or 0)+int(ADAPT['peel_margin']):
             pick=(rates[j],j,color(im,j),rates[j])
             return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)
@@ -264,7 +334,7 @@ def plan(im):
         j=max(pool,key=lambda i:(i>=NCOL,rates[i] or 0,-i))
     if j<NCOL:
         l,r,_=chains[j]
-        j=max(range(l,r+1),key=lambda i:rates[i] or 0)
+        j=max(range(l,r+1),key=lambda i:eff[i] or 0)
     pick=(rates[j],j,color(im,j),rates[j])
     return pick,vacancies,tuple(needs)
 
