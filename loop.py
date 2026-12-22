@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.35"
+VERSION="0.36"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -203,7 +203,7 @@ def main():
     state=label("設定待ち",12,'#ffd37a')
     delay_label=label("発射後の最低待機秒数（初期値 1.2 秒）")
     delay=tk.Spinbox(root,from_=1,to=10,increment=0.2,width=6)
-    delay.delete(0,'end');delay.insert(0,'1.2');delay.pack()
+    delay.delete(0,'end');delay.insert(0,'0.3');delay.pack()
     preview=tk.Label(root,bg='#102037')
     preview.pack(pady=6)
     compact=[False]
@@ -292,7 +292,7 @@ def main():
             u.SetForegroundWindow(h);time.sleep(0.35)
         width=box[2]-box[0]
         if min(width,box[3]-box[1])<70:raise ValueError('盤面の角を再登録')
-        wait=max(1,min(10,float(delay.get() or 1.2))) if str(delay.get()).replace('.','',1).isdigit() else 1.2
+        wait=max(0.1,min(10,float(delay.get() or 0.3))) if str(delay.get()).replace('.','',1).isdigit() else 0.3
         def valid():
             return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(logical(p),h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
         if not valid():raise ValueError('画面の位置・前面表示を確認')
@@ -434,7 +434,7 @@ def main():
             if stage is None or stage[0]!=sig or time.monotonic()-stage[1]>2.5:
                 stage=(sig,time.monotonic())
                 return hold('発射候補を確認中')
-            if time.monotonic()-stage[1]<.24:return
+            if time.monotonic()-stage[1]<.08:return
             stage=None
         for i in range(6 if mode==8 else 0):
             time.sleep(.06)
@@ -553,6 +553,6 @@ def main():
             else:
                 if run:capture('stopped')
                 stop('停止 ｜ '+msg)
-        root.after(max(5,100-int((time.monotonic()-started)*1000)) if run else 50,poll)
+        root.after(max(5,30-int((time.monotonic()-started)*1000)) if run else 50,poll)
     poll();root.mainloop()
 if __name__=='__main__':main()
