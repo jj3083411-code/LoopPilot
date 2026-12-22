@@ -79,7 +79,7 @@ def empty(img):
 
 def safe(free,group,from_rack=False,inflight=0):
     # Reserve every possible return. A relaunched rack bobbin vacates its own slot.
-    return 0<=inflight<5 and 0<group and inflight+group<=min(5,free+(group if from_rack else 0))
+    return 0<=inflight<5 and 0<group and inflight+group<min(5,free+(group if from_rack else 0))
 
 BLACK,BEIGE,BROWN=300,350,400
 WHITE=450
@@ -144,7 +144,7 @@ def plan(im):
     free=sum(vacancies)
     if live>=free or live>=4:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
     chains=groups(im)
-    needs=[min(5,6 if back else r-l+1) for l,r,back in chains]
+    needs=[min(4,6 if back else r-l+1) for l,r,back in chains]
     skip={i for i,n in enumerate(needs) if not safe(free,n,inflight=live)}
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+3)
