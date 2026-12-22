@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.30"
+VERSION="0.31"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -234,26 +234,20 @@ def main():
         area=rect(h)
         sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
         log(f"F7 area={area} screen={sw}x{sh}")
-        # Resize the emulator to a portrait window that fits the screen.
-        # Maximizing left the game cropped on the right in the debug
-        # captures; a portrait window makes the game fill the window.
-        # Try a few aspect ratios until detection succeeds.
+        # Maximize only; do not change the emulator aspect ratio.
         frame=None;last=None;im=None
-        for ratio in (0.60,0.56,0.65,0.52):
-            state.config(text=f'登録中… 縦横比{ratio}で確認');root.update()
-            u.ShowWindow(h,9)  # SW_RESTORE
-            time.sleep(0.25)
-            wh=sh-70;ww=int(wh*ratio)
-            u.SetWindowPos(h,0,(sw-ww)//2,10,ww,wh,0x0040)
-            time.sleep(0.9)
-            u.SetForegroundWindow(h);time.sleep(0.3)
-            area=rect(h)
-            log(f"F7 ratio={ratio} area={area} screen={sw}x{sh}")
+        state.config(text='登録中…');root.update()
+        u.ShowWindow(h,3)  # SW_MAXIMIZE
+        time.sleep(0.8)
+        u.SetForegroundWindow(h);time.sleep(0.3)
+        area=rect(h)
+        log(f"F7 area={area} screen={sw}x{sh}")
+        for attempt in range(3):
             im=ImageGrab.grab()
             try:
                 frame=L.detect(im,area);break
             except ValueError as e:
-                last=e;log(f"detect ratio={ratio} failed: {e}")
+                last=e;log(f"detect attempt {attempt+1} failed: {e}");time.sleep(0.8)
         if frame is None:raise last
         log(f"F7 frame={frame}")
         def pt(a,b):return L.screen(frame,a,b)
