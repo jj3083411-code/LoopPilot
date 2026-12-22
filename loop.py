@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.32"
+VERSION="0.33"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -108,8 +108,12 @@ def main():
     import tkinter as tk
     from ctypes import wintypes as w
     u=ctypes.windll.user32
-    try:u.SetProcessDpiAwarenessContext(-4)
-    except Exception:u.SetProcessDPIAware()
+    try:
+        u.SetProcessDpiAwarenessContext.argtypes=[ctypes.c_void_p]
+        u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        try:u.SetProcessDPIAware()
+        except Exception:pass
     u.WindowFromPoint.argtypes=[w.POINT]
     u.WindowFromPoint.restype=w.HWND
     u.GetAncestor.argtypes=[w.HWND,w.UINT]
@@ -132,6 +136,10 @@ def main():
         raw=u.WindowFromPoint(w.POINT(*p))
         if not raw:return False
         return bool(u.IsChild(h,raw)) or u.GetAncestor(raw,2)==h
+    cfg={}
+    def logical(pt):
+        sc=cfg.get('scale',1.0)
+        return (round(pt[0]/sc),round(pt[1]/sc))
     def rect(h):
         b=w.RECT()
         if not u.GetWindowRect(h,ctypes.byref(b)):raise ValueError("ウィンドウを確認できません")
@@ -211,7 +219,7 @@ def main():
             follow_cb.pack(before=telemetry);urgent_cb.pack(before=telemetry)
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
-    cfg={};slots=[];held=set();blocked=set()
+    slots=[];held=set();blocked=set()
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;restarts=0
     def stop(msg):
         nonlocal run,prev,monitor,stage
@@ -244,8 +252,12 @@ def main():
         log(f"F7 area={area} screen={sw}x{sh}")
         for attempt in range(3):
             im=ImageGrab.grab()
+            scale=im.width/sw if sw else 1.0
+            cfg['scale']=scale
+            log(f"grab={im.size} screen={sw}x{sh} scale={scale:.3f}")
+            area_px=tuple(round(v*scale) for v in area)
             try:
-                frame=L.detect(im,area);break
+                frame=L.detect(im,area_px);break
             except ValueError as e:
                 last=e;log(f"detect attempt {attempt+1} failed: {e}");time.sleep(0.8)
         if frame is None:raise last
@@ -253,9 +265,9 @@ def main():
         def pt(a,b):return L.screen(frame,a,b)
         points=[('new' if i<3 else 'rack',pt(*q)) for i,q in enumerate(L.POINTS)]
         gear=pt(731,1410)
-        if h!=u.GetForegroundWindow() or rect(h)!=area or any(not covers(q,h) for q in [gear,pt(504,460)]+[v for _,v in points]):
+        if h!=u.GetForegroundWindow() or any(not covers(logical(q),h) for q in [gear,pt(504,460)]+[v for _,v in points]):
             raise ValueError("ゲームに重なるウィンドウを移動してF7")
-        cfg.update(win=h,area=area,frame=frame)
+        cfg.update(win=h,area=area,frame=frame,scale=cfg.get('scale',1.0))
         cfg[2]=pt(*L.BOARD[:2]);cfg[3]=pt(*L.BOARD[2:])
         cfg[6]=gear;cfg['guard']=patch(im,gear,15)
         slots[:]=points
@@ -277,7 +289,7 @@ def main():
         if min(width,box[3]-box[1])<70:raise ValueError('盤面の角を再登録')
         wait=max(1,min(10,float(delay.get() or 1.2))) if str(delay.get()).replace('.','',1).isdigit() else 1.2
         def valid():
-            return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(p,h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
+            return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(logical(p),h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
         if not valid():raise ValueError('画面の位置・前面表示を確認')
         if mode==9 and 'frame' in cfg:
             class Shot:
@@ -326,10 +338,10 @@ def main():
                         point=L.screen(cfg['frame'],target[0]*L.W/512,target[1]*L.H/778)
                         latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
                         if nav.watch(latest,time.monotonic())!=target:return
-                        if not valid() or not covers(point,h) or u.GetAsyncKeyState(1)&32768 or any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)):
+                        if not valid() or not covers(logical(point),h) or u.GetAsyncKeyState(1)&32768 or any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)):
                             raise ValueError('画面または入力が変化')
-                        u.SetCursorPos(*point)
-                        if cursor()!=point or not covers(point,h) or not valid():raise ValueError('対象外の位置')
+                        u.SetCursorPos(*logical(point))
+                        if cursor()!=logical(point) or not covers(logical(point),h) or not valid():raise ValueError('対象外の位置')
                         u.mouse_event(2,0,0,0,0)
                         try:time.sleep(.055)
                         finally:u.mouse_event(4,0,0,0,0)
@@ -368,9 +380,9 @@ def main():
                     if R.inspect(fresh)!=(active,mask) or not any((i,m,left,right)==(j,c,l,rr) for _,i,m,_,left,right in R.options(fresh,active,mask)):
                         return hold('棚が変化・再確認')
                 except ValueError:return hold('棚の再確認')
-                if not valid() or not covers(point,h) or u.GetAsyncKeyState(1)&32768 or any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)):raise ValueError('緊急操作中断')
-                u.SetCursorPos(*point)
-                if cursor()!=point or not covers(point,h) or not valid():raise ValueError('対象外の位置')
+                if not valid() or not covers(logical(point),h) or u.GetAsyncKeyState(1)&32768 or any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)):raise ValueError('緊急操作中断')
+                u.SetCursorPos(*logical(point))
+                if cursor()!=logical(point) or not covers(logical(point),h) or not valid():raise ValueError('対象外の位置')
                 u.mouse_event(2,0,0,0,0)
                 try:time.sleep(.042)
                 finally:u.mouse_event(4,0,0,0,0)
@@ -432,11 +444,11 @@ def main():
             if nxt[0][1:3]!=pick[1:3] or nxt[1:]!=(vac,needs):return hold('候補の再評価中')
             if delta(patch(now,p,r),patch(im,p,r))>18 or delta(patch(now,cfg[6],15),cfg['guard'])>14 or not valid() or any(u.GetAsyncKeyState(k)&32768 for k in (27,121)):
                 raise ValueError('画面変化または停止操作')
-        if not covers(p,h):
+        if not covers(logical(p),h):
             toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
             u.SetForegroundWindow(h);time.sleep(0.2)
-        u.SetCursorPos(*p)
-        if cursor()!=p or not covers(p,h):raise ValueError('クリック先を確認できません')
+        u.SetCursorPos(*logical(p))
+        if cursor()!=logical(p) or not covers(logical(p),h):raise ValueError('クリック先を確認できません')
         u.mouse_event(2,0,0,0,0)
         try:time.sleep(.055)
         finally:u.mouse_event(4,0,0,0,0)
@@ -461,11 +473,11 @@ def main():
         if 'frame' not in cfg or restarts>=30:return False
         h=cfg['win']
         point=L.screen(cfg['frame'],394,1410)
-        if h!=u.GetForegroundWindow() or rect(h)!=cfg['area'] or not covers(point,h):
+        if h!=u.GetForegroundWindow() or rect(h)!=cfg['area'] or not covers(logical(point),h):
             return False
         capture('before-restart')
-        u.SetCursorPos(*point)
-        if cursor()!=point or not covers(point,h):return False
+        u.SetCursorPos(*logical(point))
+        if cursor()!=logical(point) or not covers(logical(point),h):return False
         u.mouse_event(2,0,0,0,0)
         try:time.sleep(.055)
         finally:u.mouse_event(4,0,0,0,0)
