@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.40"
+VERSION="0.41"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -226,7 +226,7 @@ def main():
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
-    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;restarts=0
+    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -512,13 +512,14 @@ def main():
         log('リスタート未確認（確認ダイアログの可能性）diagを確認')
         return False
     def poll():
-        nonlocal held,count,fail,run,due,restarts
+        nonlocal held,count,fail,run,due,restarts,auto_next,manual_stop
         started=time.monotonic()
         try:
             down={i for i in range(1,12) if u.GetAsyncKeyState(111+i)&32768}
             new=down-held;held=down
             keep_on_top()
-            if 10 in down or u.GetAsyncKeyState(27)&32768:stop('停止しました')
+            if 10 in down or u.GetAsyncKeyState(27)&32768:
+                manual_stop=True;stop('停止しました')
             elif 6 in new:toggle_compact()
             elif new:
                 k=min(new)
@@ -547,8 +548,15 @@ def main():
                                 time.sleep(.2)
                 elif k==11:setup(k)
             elif run:
-                if u.GetForegroundWindow()!=cfg['win']:stop('前面が変わったため停止')
+                if u.GetForegroundWindow()!=cfg['win']:stop('前面が変わったため停止');auto_next=time.monotonic()+3
                 elif urgent.get() or time.monotonic()>=due:move(9)
+            elif not manual_stop and time.monotonic()>=auto_next:
+                # Auto register + start: synthetic F7/F9 may not reach us.
+                auto_next=time.monotonic()+5
+                try:
+                    setup(7);run=True;restarts=0;count=fail=0;due=time.monotonic();log('auto start');move(9)
+                except Exception as e:
+                    run=False;state.config(text='設定待ち ｜ BlueStacksを前面にして盤面を表示');log(f'auto wait: {e}')
         except Exception as e:
             msg=str(e);log('確認 '+msg)
             if not isinstance(e,ValueError):
