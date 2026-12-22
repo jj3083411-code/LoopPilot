@@ -72,19 +72,19 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.36"
+VERSION="0.37"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
     import urllib.request,zipfile,io,shutil,sys
     try:
         base=f"https://raw.githubusercontent.com/{UPDATE_REPO}/main"
-        with urllib.request.urlopen(base+"/version.txt",timeout=10) as r:
+        with urllib.request.urlopen(base+"/version.txt?t="+str(int(time.time())),timeout=10) as r:
             latest=r.read().decode().strip()
         def vt(v):return tuple(int(x) for x in v.split('.'))
         if vt(latest)<=vt(VERSION):return
         log(f"update {VERSION} -> {latest}")
-        with urllib.request.urlopen(f"https://github.com/{UPDATE_REPO}/archive/refs/heads/main.zip",timeout=30) as r:
+        with urllib.request.urlopen(f"https://github.com/{UPDATE_REPO}/archive/refs/heads/main.zip?t="+str(int(time.time())),timeout=30) as r:
             data=r.read()
         here=Path(__file__).parent
         with zipfile.ZipFile(io.BytesIO(data)) as z:
