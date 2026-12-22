@@ -29,9 +29,9 @@ if len(sys.argv)>1:
     try:choose(Image.new('RGB',(W,H),'black'))
     except ValueError:pass
     else:raise AssertionError()
-assert not safe(1,1) and not safe(2,2) and safe(3,2)
-assert not safe(0,1) and not safe(0,1,True)
-assert not safe(1,1,inflight=1) and not safe(0,1,True,1)
+assert safe(1,1) and safe(4,4) and not safe(4,5) and not safe(2,3)
+assert not safe(0,1) and safe(0,1,True)
+assert safe(2,1,inflight=1)
 if len(sys.argv)>1:
     def reject(f):
         try:plan(f)
@@ -52,9 +52,9 @@ if len(sys.argv)>1:
     f=im.copy();f.paste('black',(143,817,175,857));reject(f)
     f=im.copy();f.paste('red',(801,200,851,269));reject(f)
     print('Shelf and rail checks OK')
-assert rank([75,25,0,20],set(),3)==0
+assert rank([75,25,0,20],set(),3)==3
 assert rank([75,25,0,20],set(),1)==3
-assert rank([75,25,0,20],{0},2)==1
+assert rank([75,25,0,20],{3},2)==0
 assert rank([20,25,0,25],set(),3)==3
 if len(sys.argv)>1:
     print('left, center, right',report(im)[:3])
@@ -70,5 +70,5 @@ for free in range(6):
         for group in range(1,6):
             for rack in (False,True):
                 if rack and group>5-free:continue
-                assert safe(free,group,rack,rail)==(rail+group<5 and rail+group<free+group*rack)
+                assert safe(free,group,rack,rail)==(rail+group<=4 and rail+group<=free+group*rack)
 print('capacity OK')

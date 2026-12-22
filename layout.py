@@ -79,7 +79,8 @@ def empty(img):
 
 def safe(free,group,from_rack=False,inflight=0):
     # Reserve every possible return. A relaunched rack bobbin vacates its own slot.
-    return 0<=inflight<5 and 0<group and inflight+group<min(5,free+(group if from_rack else 0))
+    # Use up to 4 shelf slots (keep 1 spare); rack relaunch vacates its slot.
+    return 0<=inflight<5 and 0<group and inflight+group<=4 and inflight+group<=free+(group if from_rack else 0)
 
 BLACK,BEIGE,BROWN=300,350,400
 WHITE=450
@@ -133,7 +134,7 @@ def report(im):
 def rank(rates,skip,free):
     pool=[j for j,v in enumerate(rates) if v and j not in skip]
     if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
-    return max(pool,key=lambda j:(free<=1 and j>=3,rates[j],j>=3,-j))
+    return max(pool,key=lambda j:(j>=3,rates[j],-j))
 
 def plan(im):
     from loop import shade
@@ -142,10 +143,10 @@ def plan(im):
     slots=slots13(im)
     vacancies=tuple(empty(img) for t,img in slots[3:])
     free=sum(vacancies)
-    if live>=free or live>=4:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
+    if live>free or live>=5:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
     chains=groups(im)
     needs=[min(4,6 if back else r-l+1) for l,r,back in chains]
-    skip={i for i,n in enumerate(needs) if not safe(free,n,inflight=live)}
+    skip={i for i,n in enumerate(needs) if chains[i][2] or not safe(free,n,inflight=live)}
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+3)
     rates=report(im)
@@ -154,7 +155,7 @@ def plan(im):
     for i,(l,r,back) in enumerate(chains):
         if r>l and rates[i]:
             scores[i]=sum(rates[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
-    if free-live<=2 and any(rates[i] for i in range(3,8) if i not in skip):
+    if any(rates[i] for i in range(3,8) if i not in skip):
         skip.update(range(3))
     try:j=rank(scores,skip,free-live)
     except ValueError:

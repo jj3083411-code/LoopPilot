@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.38"
+VERSION="0.39"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -209,7 +209,7 @@ def main():
     state=label("設定待ち",12,'#ffd37a')
     delay_label=label("発射後の最低待機秒数（初期値 1.2 秒）")
     delay=tk.Spinbox(root,from_=1,to=10,increment=0.2,width=6)
-    delay.delete(0,'end');delay.insert(0,'0.3');delay.pack()
+    delay.delete(0,'end');delay.insert(0,'0.15');delay.pack()
     preview=tk.Label(root,bg='#102037')
     preview.pack(pady=6)
     compact=[False]
@@ -384,7 +384,7 @@ def main():
                 if action=='wait':return hold('帰還・棚の整列を監視中')
                 j,c,rate,mask,active,l,rr=details
                 point=slots[3+j][1]
-                if count>=60:raise ValueError('60手で停止')
+                if count>=300:raise ValueError('300手で停止')
                 check=ImageGrab.grab(bbox=cfg['frame'])
                 fresh=L.normalize(check)
                 try:
@@ -433,7 +433,7 @@ def main():
         preview.image=ImageTk.PhotoImage(tile);preview.config(image=preview.image)
         state.config(text=f"候補 #{j+1} {p}  一致 {hits}{'%' if 'frame' in cfg else ''}  実行 {count}")
         if mode==7:return
-        if count>=60:raise ValueError('60手で停止')
+        if count>=300:raise ValueError('300手で停止')
         if not valid() or u.GetAsyncKeyState(1)&32768 or u.GetAsyncKeyState(27)&32768:raise ValueError('入力中断')
         if mode==9:
             sig=(live,vac,needs,j,k)
@@ -466,7 +466,7 @@ def main():
         log(f"通常 #{j+1} 空き{sum(vac)} 走行{live}");count+=1;due=time.monotonic()+wait;hold_msg=None
         if mode==9:
             prev=(small,live,vac,j);due=time.monotonic()+wait;run=True
-            state.config(text=f'自動実行中 {count}/60　候補 #{j+1}')
+            state.config(text=f'自動実行中 {count}/300　候補 #{j+1}')
 
     def capture(tag):
         try:
