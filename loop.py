@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.47"
+VERSION="0.48"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -293,6 +293,13 @@ def main():
                     frame=L.detect(im,(0,0,im.width,im.height));log('detect full-screen ok');break
                 except ValueError as e2:
                     last=e2;log(f"detect full-screen failed: {e2}")
+                # Close a coin-item dialog (red X) if present, then retry.
+                try:
+                    px=im.convert('RGB').getpixel((int(area_px[0]+(area_px[2]-area_px[0])*.83),int(area_px[1]+(area_px[3]-area_px[1])*.20)))
+                    if px[0]>180 and px[1]<90 and px[2]<90:
+                        cx=area[0]+int((area[2]-area[0])*.83);cy=area[1]+int((area[3]-area[1])*.20)
+                        u.SetForegroundWindow(h);u.SetCursorPos(cx,cy);u.mouse_event(2,0,0,0,0);time.sleep(.05);u.mouse_event(4,0,0,0,0);log('dialog closed')
+                except Exception:pass
                 time.sleep(0.8)
         if frame is None:raise last
         log(f"F7 frame={frame}")

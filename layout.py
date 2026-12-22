@@ -284,8 +284,9 @@ def detect(im,area):
                             except ValueError:pass
                 return verified(im,f)
             except ValueError:continue
-    found=_fallback(im,(x,y,r,d))
-    if found:return found
+    if (r-x)>(d-y):
+        found=_fallback(im,(x,y,r,d))
+        if found:return found
     try:
         dbg=im.copy();dbg.thumbnail((1600,1600));dbg.save(Path(__file__).with_name('debug_detect.png'))
     except Exception:pass
