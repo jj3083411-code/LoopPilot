@@ -60,13 +60,32 @@ def groups(im):
     # midpoint test sampled the rear bobbins themselves and marked
     # every front bobbin back-linked.
     back=[]
-    w=55 if NCOL==3 else 45
-    for cx in FRONT[NCOL]:
-        b=a[1210:1224,cx-w:cx+w+1]
-        sat=((b.max(2)-b.min(2))>60).mean()
-        dark=(b.max(2)<40).mean()
-        bright=(b.min(2)>170).mean()
-        back.append(bool(sat>.22 or dark>.28 or bright>.22))
+    # Diagonal-rod test (level 30, 2026-12-23): the old gap-band test
+    # read dark~0.30 for ALL THREE front bobbins (base shadow plus the
+    # two rods converging under the white centre), so every front
+    # bobbin was marked back-linked and the fallback kept firing the
+    # rear-tethered right black bobbin (#3) in a loop. A rear rod
+    # leaves the front disc diagonally: sample both diagonal points
+    # beside the base and count pixels matching the front colour.
+    # On that screen: left black right-point 0.83 / left 0.17, white
+    # centre 0.30/0.35, right black left-point 1.00 / right 0.00.
+    dx=55 if NCOL==3 else 42
+    for i,cx in enumerate(FRONT[NCOL]):
+        k=color(im,i)
+        scores=[]
+        for s in (-1,1):
+            x,y=cx+s*dx,1195
+            p=a[y-6:y+7,x-6:x+7]
+            if k==BLACK:scores.append((p.max(2)<50).mean())
+            elif k==WHITE:scores.append((p.min(2)>170).mean())
+            elif k is not None and k>255:
+                scores.append(((p.max(2)-p.min(2))>50).mean())
+            elif k is not None:
+                from loop import hsv
+                h=hsv(Image.fromarray(p.astype(np.uint8)))[...,0].astype(np.int16)
+                d=np.abs(h-k);scores.append(((d<=16)|(d>=240)).mean())
+            else:scores.append(0)
+        back.append(bool(max(scores)>.5))
     out=[]
     for j in range(NCOL):
         l=r=j

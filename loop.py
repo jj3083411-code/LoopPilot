@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.76"
+VERSION="0.77"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -565,14 +565,25 @@ def main():
             # with no board progress. Report once per episode with a
             # full-screen shot for the main agent / user.
             try:
+                if count%30==0:L.BLOCKED.clear()
                 sig=hash(norm.crop(L.BOARD).resize((54,61)).tobytes())
                 loop_hist.append((sig,j,tuple(vac),time.monotonic()))
                 del loop_hist[:-16]
                 same=[x for x in loop_hist if x[0]==sig]
-                same_pick=[x for x in loop_hist[-10:] if x[1]==j]
-                if (len(same)>=3 or len(same_pick)>=8) and time.monotonic()-loop_reported>120:
-                    loop_reported=time.monotonic()
+                same_pick=[x for x in loop_hist[-8:] if x[1]==j]
+                # Two-cycle loop (#3,#5,#3,#5...): the old >=8-in-10
+                # test plus a 120s report cooldown let the level-30
+                # #3/#5 loop run undetected (2026-12-23). Detect at
+                # >=5-in-8, block immediately every time, and only
+                # rate-limit the screenshot/report to 45s.
+                picks=[x[1] for x in loop_hist[-8:]]
+                cycle=len(picks)>=6 and len(set(picks[-6:]))<=2
+                if len(same)>=3 or len(same_pick)>=5 or cycle:
                     L.BLOCKED.add(j);loop_hist.clear()
+                    if time.monotonic()-loop_reported<=45:
+                        log(f'LOOP DETECTED (blocked #{j+1}, report cooldown)')
+                        raise RuntimeError('loop blocked')
+                    loop_reported=time.monotonic()
                     shot=capture('loop')
                     reason=f'同じ盤面{len(same)}回/同じ発射#{j+1}が直近10手で{len(same_pick)}回、進捗なしの可能性'
                     log('LOOP DETECTED '+reason+f' shot={shot}')
