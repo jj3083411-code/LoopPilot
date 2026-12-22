@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.95"
+VERSION="0.96"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -175,7 +175,7 @@ def main():
     root.title(f"Loop Pilot  |  {VERSION}")
     root.configure(bg='#102037')
     root.attributes('-topmost',True)
-    root.attributes('-alpha',0.96)
+    root.attributes('-alpha',0.95)
     _top_at=[0.0]
     def keep_on_top(force=False):
         now=time.monotonic()
@@ -461,7 +461,7 @@ def main():
                 now=time.monotonic()
                 if now-adlight_at<6:
                     state.config(text='広告（明）｜ Close表示待ち');return
-                spots=[(.045,.035),(.07,.035),(.955,.035),(.045,.07)]
+                spots=[(.94,.04),(.955,.035),(.94,.07),(.90,.04)]
                 fx,fy=spots[adlight_step%len(spots)];adlight_step+=1;adlight_at=now
                 x,y,r,d=cfg['frame'];point=(x+round(fx*(r-x)),y+round(fy*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))

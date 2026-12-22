@@ -70,11 +70,15 @@ def detect(im):
     # 1009x1536). Only the x is ever tapped; never install/purchase.
     if dark.mean()>.75 and green[400:460,180:330].mean()>.2:
         return 'ad'
+    # Ad endcard (2026-12-23 Testora): dark overlay, blue CTA centre,
+    # x top-right. Only the x is tapped; never the CTA/install.
+    if dark.mean()>.70 and blue[420:480,120:390].mean()>.15:
+        return 'ad'
     # Light playable ad (2026-12-23 level32): beige full-screen, red
     # targets, no dark overlay / green install button, so it fell to
     # 'other' and hold/recovery looped forever. Board screens are
     # never 85%+ near-white beige.
-    if white.mean()>.72 and red[300:600,50:460].mean()>.02 and dark.mean()<.08:
+    if white.mean()>.60 and dark.mean()<.15:
         return 'adlight'
     if (green[510:600,40:250].mean()>.3
         and blue[510:600,260:470].mean()>.25
