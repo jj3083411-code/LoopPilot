@@ -74,8 +74,12 @@ def idle_hint(im):
     return d[:,:8].mean()<.10 and d[:,8:].mean()<.11
 
 def empty(img):
+    # An empty rack slot is a uniform grey box (mean~64, std~8.5).
+    # Black/blue bobbins are darker but far less uniform (std>=16);
+    # the old mean<82 test read them as empty, so only the rightmost
+    # (orange) rack slot was ever used.
     a=np.asarray(img.convert('L'))
-    return a.mean()<82 and a.std()<35 and np.percentile(a,98)<=102
+    return a.std()<12 and 40<a.mean()<95
 
 def safe(free,group,from_rack=False,inflight=0):
     # Reserve every possible return. A relaunched rack bobbin vacates its own slot.
