@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.43"
+VERSION="0.44"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -148,8 +148,7 @@ def main():
     def bring_bluestacks():
         h=find_bluestacks()
         if not h:return None
-        u.ShowWindow(h,9)  # SW_RESTORE
-        u.ShowWindow(h,3)  # SW_MAXIMIZE
+        u.ShowWindow(h,9)  # SW_RESTORE (keep portrait; maximized landscape stretches game)
         u.SetForegroundWindow(h)
         return h
     def window(p):return u.GetAncestor(u.WindowFromPoint(w.POINT(*p)),2)
@@ -269,8 +268,14 @@ def main():
         # Maximize only; do not change the emulator aspect ratio.
         frame=None;last=None;im=None
         state.config(text='登録中…');root.update()
-        u.ShowWindow(h,3)  # SW_MAXIMIZE
-        time.sleep(0.8)
+        # Portrait window: maximized landscape stretches the game and breaks detection.
+        a0=rect(h)
+        if a0[2]-a0[0]>a0[3]-a0[1]:
+            hh=sh-90;ww=int(hh*0.56)
+            u.ShowWindow(h,9)
+            u.SetWindowPos(h,0,(sw-ww)//2,40,ww,hh,0x0040)
+            time.sleep(0.8)
+        u.SetForegroundWindow(h)
         u.SetForegroundWindow(h);time.sleep(0.3)
         area=rect(h)
         log(f"F7 area={area} screen={sw}x{sh}")
