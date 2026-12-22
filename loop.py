@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.48"
+VERSION="0.49"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -515,7 +515,7 @@ def main():
         nonlocal count,prev,due,restarts,monitor,stage,hold_msg
         if 'frame' not in cfg or restarts>=30:return False
         h=cfg['win']
-        point=L.screen(cfg["frame"],223,1410)
+        point=L.screen(cfg["frame"],395,1390)
         if h!=u.GetForegroundWindow() or rect(h)!=cfg['area'] or not covers(logical(point),h):
             return False
         capture('before-restart')
@@ -588,7 +588,10 @@ def main():
                 try:
                     setup(7);run=True;restarts=0;count=fail=0;due=time.monotonic();log('auto start');move(9)
                 except Exception as e:
-                    run=False;state.config(text='設定待ち ｜ BlueStacksを前面にして盤面を表示');log(f'auto wait: {e}')
+                    if restart_level(str(e)):
+                        run=True;due=time.monotonic()
+                    else:
+                        run=False;state.config(text='設定待ち ｜ BlueStacksを前面にして盤面を表示');log(f'auto wait: {e}')
         except Exception as e:
             msg=str(e);log('確認 '+msg)
             if not isinstance(e,ValueError):

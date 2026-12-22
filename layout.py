@@ -180,7 +180,7 @@ def settled(a,b):
     # Include landing animation, rack reflow and the front row.
     for box in [(182,955,711,1092),(301,1100,695,1246)]:
         d=abs(np.asarray(a.crop(box),dtype=np.int16)-np.asarray(b.crop(box),dtype=np.int16))
-        if (d.max(2)>32).mean()>(.06 if box[0]==301 else .009):return False
+        if (d.max(2)>32).mean()>(.06 if box[0]==301 else .03):return False
     return True
 
 def changed(a,b):
