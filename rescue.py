@@ -38,12 +38,6 @@ def options(im,live,mask):
     counts=[remaining(im,i) if m else -1 for i,m in enumerate(mask)]
     rods=links(im,mask)
     candidates=[]
-    if mask and all((not m) or L.NCOL+j in L.BLOCKED for j,m in enumerate(mask)):
-        # Self-recovery: loop-blocking every rack slot left nothing
-        # to fire and the board stagnated. Release the best rack slot.
-        rates0=L.report(im)[L.NCOL:]
-        occ=[j for j,m in enumerate(mask) if m]
-        if occ:L.BLOCKED.discard(L.NCOL+max(occ,key=lambda j:rates0[j] or 0))
     for j,occupied in enumerate(mask):
         if not occupied:continue
         # Loop-blocked rack slots stay blocked on the emergency path

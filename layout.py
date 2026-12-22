@@ -140,9 +140,12 @@ def outer(board):
         m=np.rot90(z,i)>=0
         ok=m[:-3]&m[1:-2]&m[2:-1]&m[3:]
         x=np.flatnonzero(ok.any(0))
-        # Sample ~9px inside the first stitch run: the outermost
-        # pixels are the black outline, not the stitch colour.
-        y=np.minimum(ok.argmax(0)[x]+12,z.shape[0]-1 if i%2==0 else z.shape[1]-1)
+        # Sample the outermost stitch itself (+3px): a bobbin only
+        # collects the first layer. Sampling +12px inside read the
+        # light-blue body behind the penguin's black outline as 43%
+        # match, so rack blue was refired forever collecting nothing
+        # (board change 0.00%, level 30, 2026-12-23).
+        y=np.minimum(ok.argmax(0)[x]+3,z.shape[0]-1 if i%2==0 else z.shape[1]-1)
         view=np.rot90(marks,i)
         view[y,x]=True
     hues=z[marks]
@@ -212,14 +215,9 @@ def plan(im):
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+NCOL)
     rates=report(im)
-    # Self-recovery from stagnation: if loop detection blocked every
-    # occupied rack slot, releasing the highest-match one beats
-    # holding forever with a full rack (level 30, 2026-12-23).
-    occ=[i for i in range(NCOL,NCOL+5) if not vacancies[i-NCOL]]
-    if occ and all(i in skip for i in occ):
-        best=max(occ,key=lambda i:rates[i] or 0)
-        if safe(free,1,True,live):
-            skip.discard(best);BLOCKED.discard(best)
+    # If every rack slot is loop-blocked, fall through to front
+    # peel candidates instead of unblocking the rack: unblocking
+    # refired the same non-consuming rack bobbin (2026-12-23).
     # Score a horizontal chain as one action; a rear tether can mean a blocked group.
     scores=rates.copy()
     for i,(l,r,back) in enumerate(chains):
@@ -239,8 +237,15 @@ def plan(im):
     if rack:
         pool=[i for i in rack if (rates[i] or 0)>0] or rack
         j=max(pool,key=lambda i:(rates[i] or 0,-i))
-        pick=(rates[j],j,color(im,j),rates[j])
-        return pick,vacancies,tuple(needs)
+        # Peel override: if a safe front bobbin matches the true outer
+        # layer far better than any rack bobbin, fire it first to peel
+        # the outline; rack-absolute priority otherwise loops on a
+        # colour that cannot collect yet.
+        front=[i for i in range(NCOL) if i not in skip and rates[i] is not None]
+        peel=max(front,key=lambda i:rates[i] or 0,default=None)
+        if peel is None or (rates[j] or 0)>=15 or (rates[peel] or 0)<(rates[j] or 0)+15:
+            pick=(rates[j],j,color(im,j),rates[j])
+            return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)
     except ValueError:
         # Progress first: do not idle just to keep 3 on the rail.
