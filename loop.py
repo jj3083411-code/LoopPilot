@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.72"
+VERSION="0.73"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -377,7 +377,7 @@ def main():
                         return
                     if nav.since is None:nav.since=now
                     if now-nav.since<.8:return
-                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;state.config(text='次のステージを確認')
+                    nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;L.BLOCKED.clear();loop_hist.clear();state.config(text='次のステージを確認')
                     return
                 if not guard or nav.phase=='home' or nav.since is not None or detect(norm) in ('reward','home'):
                     target=nav.watch(norm,now)
@@ -518,6 +518,7 @@ def main():
                 same_pick=[x for x in loop_hist[-10:] if x[1]==j]
                 if (len(same)>=3 or len(same_pick)>=8) and time.monotonic()-loop_reported>120:
                     loop_reported=time.monotonic()
+                    L.BLOCKED.add(j);loop_hist.clear()
                     shot=capture('loop')
                     reason=f'同じ盤面{len(same)}回/同じ発射#{j+1}が直近10手で{len(same_pick)}回、進捗なしの可能性'
                     log('LOOP DETECTED '+reason+f' shot={shot}')

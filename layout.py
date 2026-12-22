@@ -6,6 +6,7 @@ BOARD=(235,142,774,752)
 FRONT={3:(374,504,635),4:(305,432,559,686)}
 RACK=(234,342,450,558,667)
 NCOL=3
+BLOCKED=set()
 POINTS=[(x,1145) for x in FRONT[3]]+[(x,1038) for x in RACK]
 def set_columns(n):
     global NCOL,POINTS
@@ -183,6 +184,7 @@ def plan(im):
     # the worst-case return estimate, and do not skip back-linked fronts
     # outright (that left only 1 bobbin running at a time).
     skip={i for i,(l,r,back) in enumerate(chains) if not safe(free,r-l+1,inflight=live)}
+    skip|=BLOCKED
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+NCOL)
     rates=report(im)
