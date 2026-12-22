@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.70"
+VERSION="0.72"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -244,6 +244,7 @@ def main():
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
+    loop_hist=[];loop_reported=0
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -318,7 +319,7 @@ def main():
         keep_on_top(True)
         log(f"登録 {frame}")
     def move(mode):
-        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts
+        nonlocal run,due,prev,count,fail,stage,monitor,hold_since,hold_msg,restarts,loop_reported
         from PIL import ImageTk,ImageDraw
         if mode!=7 and 'frame' not in cfg:raise ValueError('F7で登録してください')
         if not run and mode!=7 and time.monotonic()<due:raise ValueError('前の手の帰還待ち。しばらく待って再開')
@@ -505,6 +506,27 @@ def main():
         try:time.sleep(.055)
         finally:u.mouse_event(4,0,0,0,0)
         log(f"通常 #{j+1} 空き{sum(vac)} 走行{live}");count+=1;due=time.monotonic()+wait;hold_msg=None
+        if mode==9 and 'frame' in cfg:
+            # Loop detection: same board signature + same pick repeated
+            # with no board progress. Report once per episode with a
+            # full-screen shot for the main agent / user.
+            try:
+                sig=hash(norm.crop(L.BOARD).resize((54,61)).tobytes())
+                loop_hist.append((sig,j,tuple(vac),time.monotonic()))
+                del loop_hist[:-16]
+                same=[x for x in loop_hist if x[0]==sig]
+                same_pick=[x for x in loop_hist[-10:] if x[1]==j]
+                if (len(same)>=3 or len(same_pick)>=8) and time.monotonic()-loop_reported>120:
+                    loop_reported=time.monotonic()
+                    shot=capture('loop')
+                    reason=f'同じ盤面{len(same)}回/同じ発射#{j+1}が直近10手で{len(same_pick)}回、進捗なしの可能性'
+                    log('LOOP DETECTED '+reason+f' shot={shot}')
+                    try:
+                        Path(__file__).with_name('loop-report.txt').write_text(
+                            time.strftime('%Y-%m-%d %H:%M:%S ')+reason+f'\nshot=diag/{shot}\nrates={rates}\n',encoding='utf-8')
+                    except Exception:pass
+                    state.config(text='ループ検出 ｜ 報告用スクショ保存済み')
+            except Exception:pass
         if mode==9:
             prev=(small,live,vac,j);due=time.monotonic()+wait;run=True
             state.config(text=f'自動実行中 {count}/300　候補 #{j+1}')

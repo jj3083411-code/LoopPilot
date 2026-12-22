@@ -13,22 +13,15 @@ def detect(im):
     blue=(b>150)&(b>r+80)
     gold=(r>165)&(g>75)&(g<225)&(b<86)
     red=(r>92)&(r>g+54)&(r>b+22)
-    if ((a[314:495,110:398].max(2)<60).mean()>.93
-        and white[68:149,108:402].mean()>.067
-        and red[68:149,108:402].mean()>.04
-        and gold[191:314,180:334].mean()>.37
-        and green[609:667,65:235].mean()>.64
-        and white[619:654,116:185].mean()>.14
-        and blue[606:673,277:449].mean()>.5
-        and red[622:659,295:326].mean()>.12):
+    if (green[510:600,40:250].mean()>.3
+        and blue[510:600,260:470].mean()>.25
+        and gold[180:340,160:350].mean()>.15):
         return 'reward'
-    if (green[591:647,179:335].mean()>.63
-        and white[602:633,199:280].mean()>.12
-        and white[28:59,421:451].mean()>.2
-        and blue[699:772,0:512].mean()>.49
-        and red[679:735,225:285].mean()>.18
-        and (b[77:125,197:249]>170).mean()>.65
-        and (r[234:492,164:346]>90).mean()>.45):
+    dark=a.max(2)<90
+    # Home level button is green normally but dark navy on super-hard.
+    if (blue[650:760,0:512].mean()>.25
+        and (green[530:630,120:390].mean()>.25
+             or dark[530:630,120:390].mean()>.15)):
         return 'home'
     return 'other'
 
@@ -47,11 +40,15 @@ class Advance:
     def watch(self,im,now):
         scene=detect(im)
         if self.phase=='play':
+            if scene=='home':
+                if self.since is None:self.since=now
+                if now-self.since>=1.0:return (256,580)
+                return None
             if scene!='reward':
                 self.since=None
                 return None
             if self.since is None:self.since=now
-            if now-self.since>=.36:return (152,638)
+            if now-self.since>=.36:return (152,555)
         elif self.phase=='home':
             if scene!='home':
                 self.since=self.ref=None
@@ -61,7 +58,9 @@ class Advance:
                 or np.abs(sig[1]-self.ref[1]).mean()>12):
                 self.since=now
                 self.ref=sig
-            if now-self.since>=1.6 and now-self.sent>=3:return (256,618)
+            # Home has animated timers; signature may never settle.
+            if now-self.sent>=4:return (256,580)
+            if now-self.since>=1.6 and now-self.sent>=3:return (256,580)
         return None
     def clicked(self,now):
         self.phase={'play':'home','home':'loading'}[self.phase]

@@ -99,10 +99,13 @@ WHITE=450
 def pigments(rgb):
     from loop import hsv
     h,s,v=hsv(rgb).transpose(2,0,1)
-    z=np.where((s>85)&(v>72),h,-1)
-    z[(v<46)&(s<100)]=BLACK
+    # Board background is desaturated grey; the old v<46 black test
+    # counted it (and dark tiles) as black outer stitches, giving
+    # 75% black on a blue/brown board (level 30, 2026-12-23).
+    z=np.where((s>70)&(v>60),h,-1)
+    z[(v<38)&(s<120)]=BLACK
     z[(v>=95)&(s<=112)&(h<38)]=BEIGE
-    z[(v>=49)&(v<182)&(s>112)&(h<=26)]=BROWN
+    z[(v>=49)&(v<182)&(s>90)&(h<=26)]=BROWN
     z[(v>=166)&(s<31)]=WHITE
     return z
 
@@ -114,10 +117,13 @@ def outer(board):
         m=np.rot90(z,i)>=0
         ok=m[:-3]&m[1:-2]&m[2:-1]&m[3:]
         x=np.flatnonzero(ok.any(0))
-        y=ok.argmax(0)[x]+3
+        # Sample ~9px inside the first stitch run: the outermost
+        # pixels are the black outline, not the stitch colour.
+        y=np.minimum(ok.argmax(0)[x]+12,z.shape[0]-1 if i%2==0 else z.shape[1]-1)
         view=np.rot90(marks,i)
         view[y,x]=True
-    return z[marks]
+    hues=z[marks]
+    return hues[hues>=0]
 
 def color(im,i):
     x,y=POINTS[i]
@@ -195,9 +201,9 @@ def plan(im):
         return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)
     except ValueError:
-        if live>=3:raise Wait("候補・空き枠の変化待ち")
-        # Rail below 3: fire the best safe candidate even at 0% outer
-        # match rather than idling with an empty rail.
+        # Progress first: do not idle just to keep 3 on the rail.
+        # Fire the best safe candidate even at 0% outer match;
+        # waiting for a change looped with no progress (2026-12-23).
         pool=[i for i in range(NCOL+5) if i not in skip and rates[i] is not None]
         if not pool and all(r is None for r in rates[:NCOL]):
             # No colour readable at all = layout/detection problem, not a
