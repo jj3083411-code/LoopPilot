@@ -275,7 +275,7 @@ def detect(im,area):
     found=_fallback(im,(x,y,r,d))
     if found:return found
     try:
-        dbg=im.crop((x,y,r,d));dbg.thumbnail((1200,1200));dbg.save(Path(__file__).with_name('debug_detect.png'))
+        dbg=im.copy();dbg.thumbnail((1600,1600));dbg.save(Path(__file__).with_name('debug_detect.png'))
     except Exception:pass
     raise ValueError("ゲーム範囲を検出できません。debug_detect.pngを送ってください")
 

@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.33"
+VERSION="0.34"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -259,7 +259,12 @@ def main():
             try:
                 frame=L.detect(im,area_px);break
             except ValueError as e:
-                last=e;log(f"detect attempt {attempt+1} failed: {e}");time.sleep(0.8)
+                last=e;log(f"detect attempt {attempt+1} failed: {e}")
+                try:
+                    frame=L.detect(im,(0,0,im.width,im.height));log('detect full-screen ok');break
+                except ValueError as e2:
+                    last=e2;log(f"detect full-screen failed: {e2}")
+                time.sleep(0.8)
         if frame is None:raise last
         log(f"F7 frame={frame}")
         def pt(a,b):return L.screen(frame,a,b)
