@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.64"
+VERSION="0.68"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -448,7 +448,7 @@ def main():
                 if mode!=8:return hold(str(e))
                 log(f'F8 fallback fire slot1: {e}')
                 live=0;pick=(0,0,0,0);vac=[True]*5;needs=[0]*8
-            if prev:
+            if prev and live>=3:
                 old,oldlive,oldvac,oldidx=prev
                 if live==oldlive and oldvac==vac and oldidx==pick[1] and not L.changed(old,small):
                     return hold('発射反映待ち')
@@ -483,7 +483,10 @@ def main():
         for i in range(6 if mode==8 else 0):
             time.sleep(.06)
             if any(u.GetAsyncKeyState(k)&0x8001 for k in (27,121)) or u.GetForegroundWindow()!=h:raise ValueError('中断')
-        if mode!=8:
+        if mode!=8 and live>=3:
+            # Only re-verify when the rail already has 3+ bobbins. Below
+            # that, settled/active rechecks waited for every bobbin to
+            # return before firing the next, keeping the rail at 1.
             now=ImageGrab.grab()
             after=L.normalize(now.crop(cfg['frame']))
             try:
@@ -492,7 +495,7 @@ def main():
             except ValueError as e:return hold(str(e))
             if nxt[0][1:3]!=pick[1:3] or nxt[1:]!=(vac,needs):return hold('候補の再評価中')
             if delta(patch(now,p,r),patch(im,p,r))>18 or delta(patch(now,cfg[6],15),cfg['guard'])>14 or not valid() or any(u.GetAsyncKeyState(k)&32768 for k in (27,121)):
-                raise ValueError('画面変化または停止操作')
+                return hold('画面変化・再確認中')
         if not covers(logical(p),h):
             toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
             u.SetForegroundWindow(h);time.sleep(0.2)

@@ -134,7 +134,7 @@ def report(im):
 def rank(rates,skip,free):
     pool=[j for j,v in enumerate(rates) if v and j not in skip]
     if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
-    return max(pool,key=lambda j:(j>=3 and rates[j]>=20,rates[j],-j))
+    return max(pool,key=lambda j:(j>=3,rates[j],-j))
 
 def plan(im):
     from loop import shade
@@ -150,7 +150,10 @@ def plan(im):
     if live>free or live>=5:raise Wait(f"走行 {live} ｜ 空き {free} ｜ 帰還待ち")
     chains=groups(im)
     needs=[min(4,6 if back else r-l+1) for l,r,back in chains]
-    skip={i for i,n in enumerate(needs) if chains[i][2] or not safe(free,n,inflight=live)}
+    # Keep 3+ bobbins on the rail: reserve by the actual group fired, not
+    # the worst-case return estimate, and do not skip back-linked fronts
+    # outright (that left only 1 bobbin running at a time).
+    skip={i for i,(l,r,back) in enumerate(chains) if not safe(free,r-l+1,inflight=live)}
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+3)
     rates=report(im)
@@ -159,15 +162,24 @@ def plan(im):
     for i,(l,r,back) in enumerate(chains):
         if r>l and rates[i]:
             scores[i]=sum(rates[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
-    front=max([rates[i] or 0 for i in range(3) if i not in skip],default=0)
-    if any((rates[i] or 0)>=30 and (rates[i] or 0)>front for i in range(3,8) if i not in skip):
-        skip.update(range(3))
+    # Rack bobbins first, absolutely: any occupied rack slot beats every
+    # front bobbin, even at 0% outer match, so waiting slots drain
+    # before new ones are added (user rule, 2026-12-22, strengthened).
+    rack=[i for i in range(3,8) if i not in skip and rates[i] is not None]
+    if rack:
+        j=max(rack,key=lambda i:(rates[i] or 0,-i))
+        pick=(rates[j],j,color(im,j),rates[j])
+        return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)
     except ValueError:
-        if live:raise Wait("候補・空き枠の変化待ち")
-        pool=[i for i,v in enumerate(rates) if v]
-        if not pool:raise
-        j=max(pool,key=lambda i:(i>=3,rates[i],-i))  # try anyway, restart if stuck
+        if live>=3:raise Wait("候補・空き枠の変化待ち")
+        # Rail below 3: fire the best safe candidate even at 0% outer
+        # match rather than idling with an empty rail.
+        pool=[i for i in range(8) if i not in skip and rates[i] is not None]
+        if not pool:
+            if live:raise Wait("候補・空き枠の変化待ち")
+            raise
+        j=max(pool,key=lambda i:(i>=3,rates[i] or 0,-i))
     if j<3:
         l,r,_=chains[j]
         j=max(range(l,r+1),key=lambda i:rates[i] or 0)
