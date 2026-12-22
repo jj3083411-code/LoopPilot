@@ -224,6 +224,8 @@ def active(im):
 def detect(im,area):
     # Locate the portrait viewport between the two black side bars.
     x,y,r,d=area
+    if x<-4 or r>im.width+4:
+        raise ValueError("ゲームが画面からはみ出しています。BlueStacksを最大化してF7")
     x,y,r,d=max(x,0),max(y,0),min(r,im.width),min(d,im.height)
     if r-x<320 or d-y<500:raise ValueError("BlueStacksを最大化してください")
     a=np.asarray(im.crop((x,y,r,d)).convert('L'))

@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.20"
+VERSION="0.21"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -114,6 +114,9 @@ def main():
     u.GetAncestor.restype=w.HWND
     u.GetForegroundWindow.restype=w.HWND
     u.GetWindowRect.argtypes=[w.HWND,ctypes.POINTER(w.RECT)]
+    u.ShowWindow.argtypes=[w.HWND,ctypes.c_int]
+    u.SetForegroundWindow.argtypes=[w.HWND]
+    u.GetSystemMetrics.argtypes=[ctypes.c_int]
     def window(p):return u.GetAncestor(u.WindowFromPoint(w.POINT(*p)),2)
     def rect(h):
         b=w.RECT()
@@ -210,6 +213,16 @@ def main():
         if not h or h==u.GetAncestor(root.winfo_id(),2):
             raise ValueError("BlueStacksを手前にしてF7")
         area=rect(h)
+        # If the emulator window spills off-screen (game cropped on the
+        # right, as in the 0.20 debug capture), maximize it first.
+        sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
+        if area[0]<-4 or area[1]<-4 or area[2]>sw+4 or area[3]>sh+4 or area[2]-area[0]<sw-40:
+            u.ShowWindow(h,3)  # SW_MAXIMIZE
+            time.sleep(0.7)
+            u.SetForegroundWindow(h)
+            time.sleep(0.3)
+            area=rect(h)
+            log(f"maximized emulator -> {area} screen {sw}x{sh}")
         im=ImageGrab.grab()
         frame=L.detect(im,area)
         def pt(a,b):return L.screen(frame,a,b)
