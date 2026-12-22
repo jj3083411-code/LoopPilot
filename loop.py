@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.29"
+VERSION="0.30"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -121,6 +121,9 @@ def main():
     u.GetSystemMetrics.argtypes=[ctypes.c_int]
     u.SetWindowPos.argtypes=[w.HWND,w.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_uint]
     u.IsChild.argtypes=[w.HWND,w.HWND]
+    def win_title(h):
+        buf=ctypes.create_unicode_buffer(256)
+        u.GetWindowTextW(h,buf,256);return buf.value
     def window(p):return u.GetAncestor(u.WindowFromPoint(w.POINT(*p)),2)
     def covers(p,h):
         # BlueStacks renders in a child window; accept any descendant of the
@@ -223,6 +226,9 @@ def main():
         h=u.GetForegroundWindow()
         if not h or h==u.GetAncestor(root.winfo_id(),2):
             raise ValueError("BlueStacksを手前にしてF7")
+        title=win_title(h)
+        if 'bluestacks' not in title.lower() and 'yarn' not in title.lower():
+            raise ValueError(f"前面はBlueStacksではありません（{title[:40]}）。BlueStacksを手前にしてF7")
         # Shrink/move our overlay so it cannot cover game points during checks.
         toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
         area=rect(h)
@@ -275,7 +281,7 @@ def main():
             u.SetForegroundWindow(h);time.sleep(0.35)
         width=box[2]-box[0]
         if min(width,box[3]-box[1])<70:raise ValueError('盤面の角を再登録')
-        wait=max(1,min(10,float(delay.get())))
+        wait=max(1,min(10,float(delay.get() or 1.2))) if str(delay.get()).replace('.','',1).isdigit() else 1.2
         def valid():
             return h==u.GetForegroundWindow() and all(abs(a-b)<=2 for a,b in zip(rect(h),cfg['area'])) and all(covers(p,h) for p in [cfg[2],cfg[3],cfg[6]]+[p for t,p in slots])
         if not valid():raise ValueError('画面の位置・前面表示を確認')
@@ -432,6 +438,9 @@ def main():
             if nxt[0][1:3]!=pick[1:3] or nxt[1:]!=(vac,needs):return hold('候補の再評価中')
             if delta(patch(now,p,r),patch(im,p,r))>18 or delta(patch(now,cfg[6],15),cfg['guard'])>14 or not valid() or any(u.GetAsyncKeyState(k)&32768 for k in (27,121)):
                 raise ValueError('画面変化または停止操作')
+        if not covers(p,h):
+            toggle_compact(True);root.geometry("+4+40");root.update_idletasks();time.sleep(0.15)
+            u.SetForegroundWindow(h);time.sleep(0.2)
         u.SetCursorPos(*p)
         if cursor()!=p or not covers(p,h):raise ValueError('クリック先を確認できません')
         u.mouse_event(2,0,0,0,0)
@@ -496,13 +505,18 @@ def main():
             elif 6 in new:toggle_compact()
             elif new:
                 k=min(new)
-                if k in (1,3,7) or (k in (8,9) and 'frame' not in cfg):
+                if k in (7,) or (k in (8,9) and 'frame' not in cfg):
                     setup(7)
-                    for attempt in range(15):
-                        try:move(7);break
-                        except L.Wait:
-                            if attempt==14:raise
-                            time.sleep(.2)
+                    if k==8:
+                        move(8)
+                    elif k==9:
+                        run=True;restarts=0;count=fail=0;due=time.monotonic();log('F9 start after setup');move(9)
+                    else:
+                        for attempt in range(15):
+                            try:move(7);break
+                            except L.Wait:
+                                if attempt==14:raise
+                                time.sleep(.2)
                 elif k in (8,9):
                     stop('確認中');count=fail=0
                     if k==9:
