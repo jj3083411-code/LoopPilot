@@ -184,3 +184,11 @@ _dr.rectangle((180,800,830,980),fill=(40,200,60))    # green continue 900
 _dr.ellipse((860,210,960,310),fill=(230,30,30))      # red X top-right
 assert _detect(_go)=='gameover', _detect(_go)
 print('gameover blue variant OK')
+
+# --- Low-match rack wait (0.93): level33 game-over reflection ---
+assert _L.low_match_wait([11,2,19-8],[0,7],3,2,3)
+assert not _L.low_match_wait([20],[0],3,2,3)
+assert not _L.low_match_wait([11],[20],3,2,3)
+assert not _L.low_match_wait([11],[0],5,2,3)
+assert not _L.low_match_wait([11],[0],3,0,3)
+print('low-match wait OK')

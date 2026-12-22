@@ -276,6 +276,14 @@ def rank(rates,skip,free):
     if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
     return max(pool,key=lambda j:(j>=NCOL,rates[j],-j))
 
+def low_match_wait(rack_eff,front_eff,free,live,reserve):
+    # Game-over reflection (level33, 2026-12-23 03:14): rack #4 was
+    # refired at 19/11/2% while free=3-4, shelf filled 5/5 and a
+    # returning bobbin ended the run. When space is tight and every
+    # rack colour matches poorly (<15%) with bobbins still on the
+    # rail, wait for returns/peeling instead of adding more returns.
+    return bool(rack_eff) and live>0 and free<=reserve \
+        and max(rack_eff)<15 and not any(v>=15 for v in front_eff)
 def plan(im):
     from loop import shade
     validate(im)
@@ -322,6 +330,10 @@ def plan(im):
     # returns instead of firing more into a full rack.
     if rack and live>0 and free<=int(ADAPT['free_reserve']) and not any((eff[i] or 0)>0 for i in rack):
         raise Wait('待機が埋まりかけ・消費できる待機なし、帰還待ち')
+    if low_match_wait([eff[i] or 0 for i in rack],
+                      [eff[i] or 0 for i in range(NCOL) if i not in skip],
+                      free,live,int(ADAPT['free_reserve'])):
+        raise Wait('空き少・待機の一致率が低い、帰還待ち（満タン帰還防止）')
     if rack:
         pool=[i for i in rack if (eff[i] or 0)>0] or rack
         j=max(pool,key=lambda i:(eff[i] or 0,-i))
