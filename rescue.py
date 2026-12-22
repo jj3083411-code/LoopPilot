@@ -38,6 +38,12 @@ def options(im,live,mask):
     counts=[remaining(im,i) if m else -1 for i,m in enumerate(mask)]
     rods=links(im,mask)
     candidates=[]
+    if mask and all((not m) or L.NCOL+j in L.BLOCKED for j,m in enumerate(mask)):
+        # Self-recovery: loop-blocking every rack slot left nothing
+        # to fire and the board stagnated. Release the best rack slot.
+        rates0=L.report(im)[L.NCOL:]
+        occ=[j for j,m in enumerate(mask) if m]
+        if occ:L.BLOCKED.discard(L.NCOL+max(occ,key=lambda j:rates0[j] or 0))
     for j,occupied in enumerate(mask):
         if not occupied:continue
         # Loop-blocked rack slots stay blocked on the emergency path
@@ -76,11 +82,17 @@ class Monitor:
         if self.pending:
             t,m,n=self.pending
             if sum(mask)<sum(m) or live>n:self.pending=None
-            elif stamp-t>1.6:raise RuntimeError('棚の発射を確認できず停止')
+            elif stamp-t>1.6:
+                # Click may not have registered (or bobbin returned
+                # instantly). The old code raised here but never
+                # cleared pending, so every later check raised again
+                # and the emergency path held forever (stagnation,
+                # level 30, 2026-12-23). Clear and retry instead.
+                self.pending=None;self.next=stamp+.2;return 'wait',None
             else:return 'wait',None
         if stamp<self.next:return 'wait',None
         if sum(mask)<4:return 'normal',None
-        if not old or stamp-old[0]>.55 or old[1:3]!=(mask,live):return 'wait',None
+        if not old or stamp-old[0]>2.5 or old[1:3]!=(mask,live):return 'wait',None
         if live>=4:return 'wait',None
         for _,j,c,rate,l,r in sorted(options(im,live,mask),reverse=True):
             if not rate and self.dry>=1:return 'wait',None

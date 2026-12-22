@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.79"
+VERSION="0.80"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -530,8 +530,7 @@ def main():
                     return hold('発射反映待ち')
             idx=pick[1]
             slots[:]=[('new' if i<L.NCOL else 'rack',L.screen(cfg['frame'],*q)) for i,q in enumerate(L.POINTS)];note='棚から再発射' if idx>=L.NCOL else f'新規 最大{needs[idx]}個帰還'
-            try:rates=L.report(norm)
-            except Exception:rates=[None]*3
+            rates=L.LAST_RATES or [None]*3  # plan() already computed these; recomputing halved fire rate
             row=' / '.join('—' if v is None else f'{v}%' for v in rates[:L.NCOL])
             info.config(text=f'走行{live} ｜ 空き{sum(vac)} ｜ {note}\n先頭 左・中央・右の外周一致率  {row}')
         else:pick=solve(b,[(t,patch(im,p,r)) for t,p in slots],blocked)
@@ -548,7 +547,7 @@ def main():
         if count>=300:raise ValueError('300手で停止')
         if not valid() or u.GetAsyncKeyState(1)&32768 or u.GetAsyncKeyState(27)&32768:raise ValueError('入力中断')
         if mode==9:
-            sig=(live,vac,needs,j,k)
+            sig=(j,k)  # live/vac change every shot; including them forced a re-confirm hold each time
             if stage is None:
                 pass  # first move / after fire: fire immediately
             elif count>0 and (stage[0]!=sig or time.monotonic()-stage[1]>2.5):

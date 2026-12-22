@@ -7,6 +7,7 @@ FRONT={3:(374,504,635),4:(305,432,559,686)}
 RACK=(234,342,450,558,667)
 NCOL=3
 BLOCKED=set()
+LAST_RATES=[]
 POINTS=[(x,1145) for x in FRONT[3]]+[(x,1038) for x in RACK]
 def set_columns(n):
     global NCOL,POINTS
@@ -180,6 +181,7 @@ def report(im):
         d=np.abs(hues-k)
         match=hues==k if k>255 else (hues<256)&((d<=11)|(d>=245))
         ans.append(int(round(100*match.mean())))
+    LAST_RATES[:]=ans
     return ans
 
 def rank(rates,skip,free):
@@ -210,6 +212,14 @@ def plan(im):
     for i,v in enumerate(vacancies):
         if v or not safe(free,1,True,live):skip.add(i+NCOL)
     rates=report(im)
+    # Self-recovery from stagnation: if loop detection blocked every
+    # occupied rack slot, releasing the highest-match one beats
+    # holding forever with a full rack (level 30, 2026-12-23).
+    occ=[i for i in range(NCOL,NCOL+5) if not vacancies[i-NCOL]]
+    if occ and all(i in skip for i in occ):
+        best=max(occ,key=lambda i:rates[i] or 0)
+        if safe(free,1,True,live):
+            skip.discard(best);BLOCKED.discard(best)
     # Score a horizontal chain as one action; a rear tether can mean a blocked group.
     scores=rates.copy()
     for i,(l,r,back) in enumerate(chains):
