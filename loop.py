@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.45"
+VERSION="0.46"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -460,10 +460,12 @@ def main():
         if not valid() or u.GetAsyncKeyState(1)&32768 or u.GetAsyncKeyState(27)&32768:raise ValueError('入力中断')
         if mode==9:
             sig=(live,vac,needs,j,k)
-            if count>0 and (stage is None or stage[0]!=sig or time.monotonic()-stage[1]>2.5):
+            if stage is None:
+                pass  # first move / after fire: fire immediately
+            elif count>0 and (stage[0]!=sig or time.monotonic()-stage[1]>2.5):
                 stage=(sig,time.monotonic())
                 return hold('発射候補を確認中')
-            if time.monotonic()-stage[1]<.08:return
+            elif time.monotonic()-stage[1]<.08:return
             stage=None
         for i in range(6 if mode==8 else 0):
             time.sleep(.06)
