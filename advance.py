@@ -17,7 +17,7 @@ def detect(im):
     # Game over: dark dialog, red X top-right, big green continue (900 coins).
     # Never click continue; loop.py records a reflection and taps only the X.
     if (green[420:500,100:410].mean()>.35
-        and red[90:150,430:500].mean()>.15
+        and red[90:150,430:500].mean()>.07
         and dark[100:180,50:450].mean()>.3):
         return 'gameover'
     if (green[510:600,40:250].mean()>.3
