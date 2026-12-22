@@ -222,6 +222,11 @@ def active(im):
         raise Wait('レールと表示の不一致')
     return j
 
+def verified(im,f):
+    # A shifted frame can pass validate() landmarks yet make active()
+    # unreadable forever. Only accept frames whose rail meter reads.
+    norm=normalize(im.crop(f));validate(norm);active(norm);return f
+
 def detect(im,area):
     # Locate the portrait viewport between the two black side bars.
     x,y,r,d=area
@@ -251,8 +256,7 @@ def detect(im,area):
             if l<0 or b>w or span<300:continue
             try:
                 f=(x+l,y+u,x+b,y+v)
-                first=normalize(im.crop(f))
-                validate(first)
+                verified(im,f)
                 if phone(b-l,v-u):
                     # Calibrate only against an idle meter, never force a moving count.
                     best=.120
@@ -271,7 +275,7 @@ def detect(im,area):
                                 validate(test)
                                 if active(test)==0:best,f=dist,box
                             except ValueError:pass
-                return f
+                return verified(im,f)
             except ValueError:continue
     found=_fallback(im,(x,y,r,d))
     if found:return found
@@ -332,6 +336,6 @@ def _fallback(im,area):
                 f=(x+round((bx+dx)/scale),y+round((by+dy)/scale),x+round((bx+dx+span)/scale),y+round((by+dy+height)/scale))
                 if f[0]<x or f[1]<y or f[2]>r or f[3]>d:continue
                 try:
-                    validate(normalize(im.crop(f)));return f
+                    return verified(im,f)
                 except ValueError:continue
     return None
