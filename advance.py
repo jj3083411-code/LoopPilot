@@ -26,6 +26,11 @@ def detect(im):
         and red[90:150,430:500].mean()>.07
         and dark[100:180,50:450].mean()>.3):
         return 'gameover'
+    # Interstitial ad after restart/clear (2026-12-23): dark overlay,
+    # green install button centre, small x at top-right (~870,60 in
+    # 1009x1536). Only the x is ever tapped; never install/purchase.
+    if dark.mean()>.75 and green[400:460,180:330].mean()>.2:
+        return 'ad'
     if (green[510:600,40:250].mean()>.3
         and blue[510:600,260:470].mean()>.25
         and gold[180:340,160:350].mean()>.15):
@@ -36,6 +41,12 @@ def detect(im):
              or dark[530:630,120:390].mean()>.15)):
         return 'home'
     return 'other'
+
+def ad_close_ready(im):
+    # The x glyph (bright pixels) must actually be shown; tapping the
+    # corner during an ad countdown could open the store instead.
+    a=pixels(im)
+    return (a[20:40,430:455].min(2)>80).mean()>.015
 
 def signature(im):
     a=pixels(im)

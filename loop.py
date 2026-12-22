@@ -16,7 +16,7 @@ def log(msg):
         with Path(__file__).with_name('trial.log').open('a',encoding='utf8') as fp:
             fp.write(time.strftime('%Y-%m-%d %H:%M:%S ')+str(msg)+'\n')
     except OSError:pass
-from advance import Advance,detect
+from advance import Advance,detect,ad_close_ready
 import layout as L
 import numpy as np
 from PIL import Image, ImageGrab
@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.77"
+VERSION="0.78"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -360,6 +360,23 @@ def main():
         small=b.resize((80,80))
         if 'frame' in cfg:
             norm=L.normalize(im.crop(cfg['frame']))
+            if run and detect(norm)=='ad':
+                # Close interstitial ad: tap only the top-right x, and
+                # only once the x glyph is actually shown. Never tap
+                # install/purchase buttons.
+                if not ad_close_ready(norm):
+                    state.config(text='広告 ｜ ×表示待ち');return
+                x,y,r,d=cfg['frame'];point=(x+round(.862*(r-x)),y+round(.039*(d-y)))
+                latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
+                if detect(latest)=='ad' and ad_close_ready(latest) and valid() and covers(logical(point),h):
+                    u.SetCursorPos(*logical(point));time.sleep(.15)
+                    u.mouse_event(2,0,0,0,0)
+                    try:time.sleep(.055)
+                    finally:u.mouse_event(4,0,0,0,0)
+                    log('ad closed via X (install not tapped)')
+                    nav.sent=time.monotonic();due=time.monotonic()+1
+                    state.config(text='広告を閉じた ｜ 画面を確認中')
+                return
             if run and detect(norm)=='retry':
                 x,y,r,d=cfg['frame'];point=(x+round(.48*(r-x)),y+round(.581*(d-y)))
                 latest=L.normalize(ImageGrab.grab().crop(cfg['frame']))
