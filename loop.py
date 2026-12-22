@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.37"
+VERSION="0.38"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -105,6 +105,12 @@ def self_update():
 
 def main():
     self_update()
+    try:
+        _k=ctypes.windll.kernel32
+        _m=_k.CreateMutexW(None,False,'LoopPilotSingleInstance')
+        if _k.GetLastError()==183:
+            log('another instance running; exit');return
+    except Exception:pass
     import tkinter as tk
     from ctypes import wintypes as w
     u=ctypes.windll.user32
@@ -309,7 +315,7 @@ def main():
             nonlocal hold_since,hold_msg
             now=time.monotonic()
             if hold_msg!=message:hold_msg,hold_since=message,now
-            if run and now-hold_since<18:
+            if run and now-hold_since<6:
                 state.config(text=message)
                 return
             raise ValueError(message)
@@ -431,7 +437,7 @@ def main():
         if not valid() or u.GetAsyncKeyState(1)&32768 or u.GetAsyncKeyState(27)&32768:raise ValueError('入力中断')
         if mode==9:
             sig=(live,vac,needs,j,k)
-            if stage is None or stage[0]!=sig or time.monotonic()-stage[1]>2.5:
+            if count>0 and (stage is None or stage[0]!=sig or time.monotonic()-stage[1]>2.5):
                 stage=(sig,time.monotonic())
                 return hold('発射候補を確認中')
             if time.monotonic()-stage[1]<.08:return
