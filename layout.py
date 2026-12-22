@@ -312,7 +312,7 @@ def _fallback(im,area):
                 score=.05*height/h+np.minimum(np.minimum(vals[0]/.19,vals[1]/.055),vals[2]/185)+.05*(np.minimum(vals[0]/.19,2)+np.minimum(vals[1]/.055,2)+np.minimum(vals[2]/185,2))
                 idx=np.unravel_index(np.argmax(score),score.shape)
                 best.append((float(score[idx]),int(xs[idx[1]]),int(ys[idx[0]]),span,int(height)))
-    scan(range(500,h+1,16),4,4);scan([h],4,4)
+    scan(range(500,h+1,32),8,8);scan([h],8,8)
     if not best:return None
     best.sort(reverse=True)
     refined=[]

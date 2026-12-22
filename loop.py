@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.26"
+VERSION="0.27"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -228,23 +228,17 @@ def main():
         area=rect(h)
         sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
         log(f"F7 area={area} screen={sw}x{sh}")
-        # Always force the emulator to fill the screen: in the debug
-        # captures the game was cropped on the right because the window
-        # was shifted/wider than the screen, and conditional maximize
-        # did not trigger reliably.
-        u.ShowWindow(h,9)  # SW_RESTORE first so maximize re-applies
+        # Resize the emulator to a portrait window that fits the screen.
+        # Maximizing left the game cropped on the right in the debug
+        # captures; a portrait window makes the game fill the window.
+        u.ShowWindow(h,9)  # SW_RESTORE
         time.sleep(0.3)
-        u.ShowWindow(h,3)  # SW_MAXIMIZE
-        time.sleep(0.8)
-        u.SetForegroundWindow(h)
-        time.sleep(0.3)
+        wh=sh-70;ww=int(wh*0.60)
+        u.SetWindowPos(h,0,(sw-ww)//2,10,ww,wh,0x0040)
+        time.sleep(0.9)
+        u.SetForegroundWindow(h);time.sleep(0.3)
         area=rect(h)
-        if area[0]<-4 or area[1]<-4 or area[2]>sw+4 or area[3]>sh+4:
-            u.SetWindowPos(h,0,0,0,sw,sh,0x0040)  # SWP_SHOWWINDOW
-            time.sleep(0.8)
-            u.SetForegroundWindow(h);time.sleep(0.3)
-            area=rect(h)
-        log(f"F7 after maximize area={area}")
+        log(f"F7 portrait resize area={area}")
         frame=None;last=None
         for attempt in range(3):
             im=ImageGrab.grab()
