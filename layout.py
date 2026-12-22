@@ -30,7 +30,7 @@ def normalize(im):
 def bright(im,box):
     return (np.asarray(im.crop(box)).min(axis=2)>185).mean()
 def validate(im):
-    if bright(im,(708,1385,755,1436))<.19 or bright(im,(743,1006,811,1057))<.055:
+    if bright(im,(708,1385,755,1436))<.10:
         raise ValueError('歯車・追加枠が見つかりません。配置を確認')
     if np.asarray(im.crop((270,31,720,42)))[:,:,0].mean()<55:raise ValueError('上レールが見つかりません')
 def slots13(im):
@@ -75,7 +75,7 @@ def idle_hint(im):
 
 def empty(img):
     a=np.asarray(img.convert('L'))
-    return 51<a.mean()<82 and a.std()<10 and np.percentile(a,98)<94
+    return a.mean()<82 and a.std()<35 and np.percentile(a,98)<=102
 
 def safe(free,group,from_rack=False,inflight=0):
     # Reserve every possible return. A relaunched rack bobbin vacates its own slot.
@@ -134,11 +134,15 @@ def report(im):
 def rank(rates,skip,free):
     pool=[j for j,v in enumerate(rates) if v and j not in skip]
     if not pool:raise ValueError(f'空き{free}/5 ｜ 安全に出せる候補なし')
-    return max(pool,key=lambda j:(j>=3,rates[j],-j))
+    return max(pool,key=lambda j:(j>=3 and rates[j]>=20,rates[j],-j))
 
 def plan(im):
     from loop import shade
     validate(im)
+    # Trust the rail meter. rail_clear()'s fixed strips include the cream
+    # rail itself in portrait layout, so it reads "not clear" on an idle
+    # board; inventing live=2 then made every back-linked candidate unsafe
+    # and plan() waited forever (level 27 start, 2026-12-22).
     live=active(im)
     slots=slots13(im)
     vacancies=tuple(empty(img) for t,img in slots[3:])
@@ -155,7 +159,8 @@ def plan(im):
     for i,(l,r,back) in enumerate(chains):
         if r>l and rates[i]:
             scores[i]=sum(rates[l:r+1][k] or 0 for k in range(r-l+1))/(r-l+1)**.5
-    if any(rates[i] for i in range(3,8) if i not in skip):
+    front=max([rates[i] or 0 for i in range(3) if i not in skip],default=0)
+    if any((rates[i] or 0)>=30 and (rates[i] or 0)>front for i in range(3,8) if i not in skip):
         skip.update(range(3))
     try:j=rank(scores,skip,free-live)
     except ValueError:
@@ -241,7 +246,9 @@ def detect(im,area):
         for top in (0.04,0.05,0.06,0.03,0.07):
             for side in (0.06,0.07,0.05,0.08,0.0):
                 f=(x,y+int((d-y)*top),r-int((r-x)*side),d)
-                try:return verified(im,f)
+                if top==0.05 and side==0.06:return f
+                try:
+                    norm=normalize(im.crop(f));validate(norm);return f
                 except Exception:continue
     a=np.asarray(im.crop((x,y,r,d)).convert('L'))
     h,w=a.shape

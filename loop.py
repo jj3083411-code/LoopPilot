@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.50"
+VERSION="0.64"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -243,7 +243,7 @@ def main():
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
     slots=[];held=set();blocked=set()
-    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
+    run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
     def stop(msg):
         nonlocal run,prev,monitor,stage
         if run:log(msg)
@@ -342,18 +342,24 @@ def main():
             im=Shot()
         else:im=ImageGrab.grab()
         def hold(message):
-            nonlocal hold_since,hold_msg
+            nonlocal hold_since,hold_msg,hold_shot
             now=time.monotonic()
-            if hold_msg!=message:hold_msg,hold_since=message,now
-            if run and now-hold_since<6:
+            if hold_msg!=message:hold_msg,hold_since,hold_shot=message,now,False
+            if run:
+                # Waiting is not stopping: raising here stopped auto-run and
+                # the auto-restart re-registered every 5s in a loop.
+                # Keep waiting (F10/Esc stops); if the same hold lasts
+                # 20s, save a full-screen diag shot once for analysis.
                 state.config(text=message)
+                if now-hold_since>=20 and not hold_shot:
+                    hold_shot=True;capture('stuck');log('hold 20s: '+message)
                 return
             raise ValueError(message)
         b=im.crop(box)
         small=b.resize((80,80))
         if 'frame' in cfg:
             norm=L.normalize(im.crop(cfg['frame']))
-            if run and follow.get() and (nav.phase!='play' or delta(patch(im,cfg[6],15),cfg['guard'])>14 or nav.since is not None):
+            if run and follow.get() and (nav.phase!='play' or delta(patch(im,cfg[6],15),cfg['guard'])>14 or nav.since is not None or detect(norm) in ('reward','home')):
                 stage=None
                 now=time.monotonic()
                 if nav.phase!='play' and now-nav.sent>22:raise ValueError('画面遷移タイムアウト')
@@ -372,7 +378,7 @@ def main():
                     if now-nav.since<.8:return
                     nav.reset();monitor=R.Monitor();prev=None;due=now;count=0;restarts=0;state.config(text='次のステージを確認')
                     return
-                if not guard or nav.phase=='home' or nav.since is not None:
+                if not guard or nav.phase=='home' or nav.since is not None or detect(norm) in ('reward','home'):
                     target=nav.watch(norm,now)
                     if target:
                         x,y,x1,y1=cfg['frame']
@@ -580,7 +586,7 @@ def main():
                 try:
                     setup(7);run=True;restarts=0;count=fail=0;due=time.monotonic();log('auto start');move(9)
                 except Exception as e:
-                    if restart_level(str(e)):
+                    if '安全に出せる候補なし' in str(e) and restart_level(str(e)):
                         run=True;due=time.monotonic()
                     else:
                         run=False;state.config(text='設定待ち ｜ BlueStacksを前面にして盤面を表示');log(f'auto wait: {e}')
@@ -588,7 +594,7 @@ def main():
             msg=str(e);log('確認 '+msg)
             if not isinstance(e,ValueError):
                 import traceback;log(traceback.format_exc())
-            stuck=any(k in msg for k in ('候補なし','安全に出せる候補なし','60手','確認中','不一致','変化待ち','帰還待ち','再確認','再評価','発射反映待ち','棚が変化'))
+            stuck='安全に出せる候補なし' in msg
             if run and stuck and restart_level(msg):
                 run=True
             else:
