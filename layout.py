@@ -27,6 +27,16 @@ def _save_adapt():
     (__import__('pathlib').Path(__file__).with_name('reflection-state.json')).write_text(_json.dumps(ADAPT,ensure_ascii=False),encoding='utf-8')
 def reflection_token_fresh(token_at,now,ttl=600):
     return bool(token_at) and 0<=now-token_at<=ttl
+def _vt(v):
+    try:return tuple(int(x) for x in str(v).split('.'))
+    except Exception:return ()
+def update_gate_allows(pending_version,current_version):
+    # Hard update gate (0.90, user rule 2026-12-23: 絶対やめさせろ).
+    # A reflection alone NEVER authorises a restart: the pending
+    # reflection must be followed by an actual version update.
+    # Same version -> restart is absolutely blocked.
+    if not pending_version:return True
+    return _vt(current_version)>_vt(pending_version)
 def adapt_changed(before,after):
     keys=('peel_margin','free_reserve','penalties')
     return any(before.get(k)!=after.get(k) for k in keys)
@@ -321,7 +331,14 @@ def plan(im):
         # colour that cannot collect yet.
         front=[i for i in range(NCOL) if i not in skip and rates[i] is not None]
         peel=max(front,key=lambda i:eff[i] or 0,default=None)
-        if peel is None or (eff[j] or 0)>=15 or (eff[peel] or 0)<(eff[j] or 0)+int(ADAPT['peel_margin']):
+        if (eff[j] or 0)<=0 and peel is not None and (eff[peel] or 0)>(eff[j] or 0):
+            # 0.90: a rack colour already penalised to <=0 by past
+            # reflections must not be refired just because rack
+            # priority is absolute; peel the front instead. This
+            # refiring was the stagnation loop behind the repeated
+            # restarts on level 33 (2026-12-23).
+            skip|={i for i in rack if (eff[i] or 0)<=0}
+        elif peel is None or (eff[j] or 0)>=15 or (eff[peel] or 0)<(eff[j] or 0)+int(ADAPT['peel_margin']):
             pick=(rates[j],j,color(im,j),rates[j])
             return pick,vacancies,tuple(needs)
     try:j=rank(scores,skip,free-live)

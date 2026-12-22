@@ -156,3 +156,22 @@ _dr.rectangle((180,800,830,980),fill=(230,30,30))    # red やめる button
 assert _detect(_dlg)=='retire', _detect(_dlg)
 assert _detect(Image.new('RGB',(1009,1536),(20,20,30)))!='retire'
 print('retire dialog OK')
+# --- Light playable ad (0.88) ---
+_ad=Image.new('RGB',(1009,1536),(238,224,204));_dr=_Draw.Draw(_ad)
+for _x in (200,400,600,800):
+    for _y in (700,900,1100):_dr.ellipse((_x-60,_y-60,_x+60,_y+60),fill=(230,60,40))
+assert _detect(_ad)=='adlight', _detect(_ad)
+print('adlight OK')
+
+# --- Hard update gate (0.90): reflection without update NEVER restarts ---
+assert _L.update_gate_allows('','0.90')
+assert not _L.update_gate_allows('0.90','0.90')   # same version: absolutely blocked
+assert not _L.update_gate_allows('0.90','0.89')   # downgrade: blocked
+assert _L.update_gate_allows('0.89','0.90')       # updated past reflection: allowed
+assert _L.update_gate_allows('0.90','0.91')
+_src2=open('loop.py',encoding='utf-8').read()
+assert "gate['pending_version']=VERSION" in _src2
+assert 'UPDATE GATE' in _src2
+# reflect_and_adapt must not issue a token directly anymore
+assert "gate['token_at']=time.time();gate['token_reason']=reason" not in _src2
+print('hard update gate OK')

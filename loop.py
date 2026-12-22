@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.89"
+VERSION="0.90"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -242,7 +242,7 @@ def main():
             follow_cb.pack(before=telemetry);urgent_cb.pack(before=telemetry)
             delay_label.pack(fill='x',padx=14,pady=5);delay.pack();preview.pack(pady=6)
         root.update_idletasks();keep_on_top(True)
-    slots=[];held=set();blocked=set()
+    slots=[];held=set();blocked=set();update_check_at=0.0
     run=False;prev=None;due=0;count=0;fail=0;hold_since=None;hold_msg=None;hold_shot=False;adlight_step=0;adlight_at=0;restarts=0;auto_next=time.monotonic()+2;manual_stop=False
     detector=L.LoopDetector();loop_reported=0;fire_hist=[]
     # Reflection gate token (0.86): EVERY restart-type tap (game-over X,
@@ -252,7 +252,7 @@ def main():
     # the restart sequence, and is consumed by the first shot of the
     # next attempt -- so a second failure always reflects again.
     # Persisted so a process restart cannot bypass it either.
-    gate={'token_at':0.0,'token_reason':'','total_restarts':0,'in_attempt':False,'from_reward':False}
+    gate={'token_at':0.0,'token_reason':'','total_restarts':0,'in_attempt':False,'from_reward':False,'pending_version':'','pending_reason':'','pending_at':0.0}
     try:
         _saved=json.loads(Path(__file__).with_name('attempt-state.json').read_text(encoding='utf-8'))
         if isinstance(_saved,dict):
@@ -750,6 +750,17 @@ def main():
             gate['token_at']=0.0;gate['token_reason']=''
         save_attempt()
     def require_reflection(reason,shot_tag='before-restart'):
+        # Hard update gate (0.90): reflection at version X blocks
+        # EVERY restart tap until the program is actually updated
+        # past X. No update, no restart -- absolutely.
+        if gate.get('pending_version'):
+            if L.update_gate_allows(gate['pending_version'],VERSION):
+                log(f"アプデ確認 {gate['pending_version']}->{VERSION} ｜ 反省を反映してリスタート許可 理由:{gate['pending_reason']}")
+                gate['token_at']=time.time();gate['token_reason']=gate['pending_reason']
+                gate['pending_version']='';gate['pending_reason']='';gate['pending_at']=0.0
+                save_attempt();return True
+            state.config(text=f"反省済み・アプデ待ち（{gate['pending_version']}のままではリスタートしません）｜ {gate['pending_reason'][:50]}")
+            return False
         if L.reflection_token_fresh(gate['token_at'],time.time()):
             return True
         shot=capture(shot_tag)
@@ -774,9 +785,13 @@ def main():
             Path(__file__).with_name('reflection-report.txt').write_text(txt,encoding='utf-8')
             with Path(__file__).with_name('reflection-history.txt').open('a',encoding='utf-8') as fp:fp.write(txt+'---\n')
             log('REFLECTION '+diag+' / '+action)
-            gate['token_at']=time.time();gate['token_reason']=reason;save_attempt();adapt_title()
-            state.config(text=f"反省・改善を反映済み（適応{L.ADAPT.get('attempt',0)}回目）｜ リスタートします: {action[:60]}")
-            return True
+            # Do NOT issue a restart token yet: pending until update.
+            gate['token_at']=0.0;gate['token_reason']=''
+            gate['pending_version']=VERSION;gate['pending_reason']=reason;gate['pending_at']=time.time()
+            save_attempt();adapt_title()
+            log(f'UPDATE GATE: 反省済み。{VERSION}のままではリスタートしない。次のバージョンへのアプデ待ち')
+            state.config(text=f"反省済み・アプデ待ち（適応{L.ADAPT.get('attempt',0)}回目）｜ {VERSION}のままではリスタートしません")
+            return False
         except Exception as e:
             log(f'REFLECTION FAILED, restart blocked: {e}')
             state.config(text='反省の記録に失敗 ｜ リスタートしません')
@@ -822,9 +837,21 @@ def main():
         state.config(text=f"反省・改善反映済みでリスタート（累計{gate['total_restarts']}回目・適応{L.ADAPT.get('attempt',0)}回目）")
         return True
     def poll():
-        nonlocal held,count,fail,run,due,restarts,auto_next,manual_stop
+        nonlocal held,count,fail,run,due,restarts,auto_next,manual_stop,update_check_at
         started=time.monotonic()
         try:
+            if gate.get('pending_version') and not L.update_gate_allows(gate['pending_version'],VERSION):
+                # Absolute block: no shots, no restart taps, no auto
+                # re-register loop while waiting for the update.
+                # Only F10/Esc stop and the periodic update check run.
+                if 10 in {i for i in range(1,12) if u.GetAsyncKeyState(111+i)&32768} or u.GetAsyncKeyState(27)&32768:
+                    manual_stop=True;stop('停止しました')
+                state.config(text=f"反省済み・アプデ待ち（{gate['pending_version']}のままではリスタートしません）｜ {gate['pending_reason'][:50]}")
+                if time.monotonic()>=update_check_at:
+                    update_check_at=time.monotonic()+30
+                    log('UPDATE GATE: アプデ確認中（新版があれば自動更新して再開）')
+                    self_update()
+                root.after(200,poll);return
             down={i for i in range(1,12) if u.GetAsyncKeyState(111+i)&32768}
             new=down-held;held=down
             keep_on_top()
