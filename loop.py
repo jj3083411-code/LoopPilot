@@ -72,7 +72,7 @@ def delta(a,b):
     return np.abs(np.array(a,dtype=float)-np.array(b,dtype=float)).mean()
 
 
-VERSION="0.46"
+VERSION="0.47"
 UPDATE_REPO="jj3083411-code/LoopPilot"
 def self_update():
     # Check GitHub main; if version.txt is newer, replace files and restart.
@@ -508,7 +508,7 @@ def main():
         nonlocal count,prev,due,restarts,monitor,stage,hold_msg
         if 'frame' not in cfg or restarts>=30:return False
         h=cfg['win']
-        point=L.screen(cfg['frame'],394,1410)
+        point=L.screen(cfg["frame"],223,1410)
         if h!=u.GetForegroundWindow() or rect(h)!=cfg['area'] or not covers(logical(point),h):
             return False
         capture('before-restart')
